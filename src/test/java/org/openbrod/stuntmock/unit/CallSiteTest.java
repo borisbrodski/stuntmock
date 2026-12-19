@@ -69,6 +69,10 @@ class CallSiteTest implements WithStunt {
         assertFalse(dump.contains("org.junit."), dump);
         assertFalse(dump.contains("jdk.internal."), dump);
         assertFalse(dump.contains("java.lang.reflect"), dump);
+        // nor the frames of whatever launched JUnit (Gradle, Maven, an IDE): a mapping made directly in the test
+        // method has a one-line site
+        assertFalse(dump.contains("org.gradle."), dump);
+        assertFalse(dump.contains("\n        at "), dump);
     }
 
     /** The depth is configurable; one frame shows only the mapping line. */

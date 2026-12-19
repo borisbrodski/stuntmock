@@ -67,6 +67,7 @@ public final class Scope {
             TEST_SCOPE.remove();
             open = null;
         }
+        TEST_SCOPE.remove(); // a test scope never outlives its class; one still open belongs to a test that died
         Scope scope = new Scope(open, testClass.getSimpleName(), testClass, true);
         CLASS_SCOPE.set(scope);
         return scope;
@@ -105,6 +106,7 @@ public final class Scope {
     }
 
     public static void closeClassScope() {
+        TEST_SCOPE.remove(); // left behind by a test whose instance could not be created after Stunt bound it
         Scope open = CLASS_SCOPE.get();
         if (open != null && open.parent != null) {
             CLASS_SCOPE.set(open.parent); // leaving a @Nested class: back to the enclosing class's scope
@@ -185,6 +187,9 @@ public final class Scope {
 
     /** @param proxyRequested the test asked for an instance mock ({@code @Stub(proxy = true)} / {@code stubProxy}) */
     public Declaration declare(Class< ? > type, Mode mode, String declaredAt, boolean proxyRequested) {
+        if (type.isPrimitive() || type.isArray()) {
+            throw new StuntException(Undeclarable.reason(type));
+        }
         Declaration existing = findDeclared(type);
         if (existing != null) {
             if (existing.mode() != mode) {
@@ -565,6 +570,16 @@ public final class Scope {
         if (!failures.isEmpty()) {
             throw failures.get(0);
         }
+        enterFramework(); // describing chains must not dispatch toString() of declared objects
+        try {
+            verifyChains();
+        }
+        finally {
+            exitFramework();
+        }
+    }
+
+    private void verifyChains() {
         List< String > missing = new ArrayList<>();
         Declaration firstMissing = null;
         for (Chain chain : chains) {
@@ -581,13 +596,11 @@ public final class Scope {
             }
         }
         if (!missing.isEmpty()) {
-            enterFramework(); // rendering must not dispatch toString() of declared objects
             StringBuilder sb = new StringBuilder("Missing calls in ").append(name).append(":\n");
             for (String m : missing) {
                 sb.append("  ").append(m).append('\n');
             }
             sb.append(Dump.focused(this, firstMissing));
-            exitFramework();
             throw new org.openbrod.stuntmock.MissingCallError(sb.toString());
         }
     }

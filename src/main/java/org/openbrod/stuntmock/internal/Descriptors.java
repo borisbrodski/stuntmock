@@ -2,7 +2,9 @@ package org.openbrod.stuntmock.internal;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** JVM method descriptors and lookup of methods by name and descriptor across a hierarchy. Internal. */
 public final class Descriptors {
@@ -52,16 +54,29 @@ public final class Descriptors {
         return "L" + type.getName().replace('.', '/') + ";";
     }
 
-    /** Finds the method with the given name and descriptor in {@code type}, its superclasses or its interfaces. */
-    public static Method find(Class< ? > type, String name, String descriptor) {
-        for (Class< ? > c : linearize(type)) {
-            for (Method m : c.getDeclaredMethods()) {
-                if (m.getName().equals(name) && !m.isBridge() && of(m).equals(descriptor)) {
-                    return m;
+    /**
+     * Every non-bridge method reachable from a class, by name and descriptor; the first in {@link #linearize}
+     * order wins, which is the one the JVM would select. Computed once per class: an unmapped call on a
+     * {@code @Stub} class looks its return type up here on every call.
+     */
+    private static final ClassValue< Map< String, Method > > METHODS = new ClassValue< Map< String, Method > >() {
+        @Override
+        protected Map< String, Method > computeValue(Class< ? > type) {
+            Map< String, Method > result = new HashMap<>();
+            for (Class< ? > c : linearize(type)) {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (!m.isBridge()) {
+                        result.putIfAbsent(m.getName() + of(m), m);
+                    }
                 }
             }
+            return result;
         }
-        return null;
+    };
+
+    /** Finds the method with the given name and descriptor in {@code type}, its superclasses or its interfaces. */
+    public static Method find(Class< ? > type, String name, String descriptor) {
+        return METHODS.get(type).get(name + descriptor);
     }
 
     /** Every non-synthetic method of {@code type}, its superclasses and interfaces; overrides counted once. */
@@ -109,15 +124,21 @@ public final class Descriptors {
         return result;
     }
 
+    /**
+     * The types that can contribute a method to {@code type}, in the order the JVM resolves a method: the class
+     * and its superclasses first, then the interfaces, a subinterface before the interfaces it extends. A
+     * method inherited from a superclass therefore wins over a default method of the same signature.
+     */
     private static List< Class< ? > > linearize(Class< ? > type) {
         List< Class< ? > > result = new ArrayList<>();
-        Class< ? > current = type;
-        while (current != null) {
-            result.add(current);
-            for (Class< ? > iface : current.getInterfaces()) {
+        for (Class< ? > c = type; c != null; c = c.getSuperclass()) {
+            result.add(c);
+        }
+        int classes = result.size();
+        for (int i = 0; i < classes; i++) {
+            for (Class< ? > iface : result.get(i).getInterfaces()) {
                 addInterfaces(iface, result);
             }
-            current = current.getSuperclass();
         }
         if (type.isInterface()) {
             result.add(Object.class);

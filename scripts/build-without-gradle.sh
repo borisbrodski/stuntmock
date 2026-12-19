@@ -15,7 +15,7 @@ java -XX:+EnableDynamicAgentLoading -Djava.util.logging.config.file=${LOGCFG:-/d
 
 # Guard against silently losing tests: the suite must not shrink. Update the number when tests are
 # deliberately removed, in the same commit.
-EXPECTED_MIN_TESTS=286
+EXPECTED_MIN_TESTS=322
 FOUND=$(grep -oE "[0-9]+ tests found" build/test-summary.txt 2>/dev/null | grep -oE "^[0-9]+")
 if [ -n "$FOUND" ] && [ "$FOUND" -lt "$EXPECTED_MIN_TESTS" ]; then
     echo "SUITE SHRANK: $FOUND tests found, expected at least $EXPECTED_MIN_TESTS" >&2

@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Parallel execution: test classes may run in parallel to each other; a test that JUnit runs on another thread
+  than its class (parallel methods) is failed with the reason instead of running without the class's
+  declarations.
+- `./gradlew test jacocoTestReport -Pcoverage` writes a coverage report.
+
 ### Changed
 
 - Group and packages are `org.openbrod.stuntmock` (artifact `org.openbrod.stuntmock:stunt`), for the project home
@@ -14,6 +21,36 @@ versions follow [Semantic Versioning](https://semver.org/).
   0.37.0 (Central Portal only); the GitHub Actions of the workflows on their current majors.
 
 ### Fixed
+
+- Calls with large arguments exhausted the heap: every traced call kept a full rendering of its arguments. A
+  value is now rendered in at most 200 characters, an array or collection with its first 10 elements and its
+  size; a `toString()` that throws or recurses is replaced by the object's identity.
+- Declaring a core JDK class broke the test JVM (`ArrayList`) or was silently accepted (`String`, `Object`,
+  `Thread`); primitives and arrays got a misleading message. Such declarations are now rejected with the reason,
+  see "Limitations" in the reference.
+- Instance mocks (`stubProxy`, `@Stub(proxy = true)`) of an interface or abstract class that is not public
+  failed with ByteBuddy's "Invisible interface type". The proxy class is now defined in the package of its
+  type, once per type instead of once per declaration.
+- Classes in `javax` packages that come from libraries (JPA, CDI, servlet API) were treated as JDK classes:
+  inherited methods were not intercepted and type resolvers were not asked. A JDK class is now recognized by
+  its class loader.
+- A method inherited from a superclass lost against an interface's default method of the same signature when
+  Stunt resolved a method, so `mtd.declaredIn(Base.class)` missed it.
+- A captor could not stand for a primitive parameter (`NullPointerException` in the closure):
+  `arg.captor(int.class)` and `arg.captor(Integer.class)` now return zero from `capture()`, and so does
+  `arg.any(int.class)`. A matcher that returns `null` on a primitive parameter is explained in the message.
+- The second line of a call site in messages was a frame of the build tool (Gradle, Maven, IDE) instead of
+  nothing, because the stack walk never saw the reflective frame it stops at.
+- Keywords in messages depended on the default locale (`verıfy(...)` under a Turkish locale).
+- A test instance that another extension failed to prepare left its field declarations behind for the first
+  test of the next class.
+- An initialization block that threw ran again for every test class, registering twice what it had registered
+  before failing. It now runs once, and every class fails with its cause.
+- Mapping a native method (`System.currentTimeMillis()`) blamed the declaration; the message now names the
+  reason.
+- On JDK 24+ the test run printed a "terminally deprecated method in sun.misc.Unsafe" warning, caused by
+  ByteBuddy's `AgentBuilder`. Stunt now registers a class file transformer of its own that looks at declared
+  classes only, which also takes the agent out of the loading of every other class.
 
 - `publishToMavenLocal` failed on Gradle 9 because the java plugin and the maven-publish plugin each built a
   javadoc jar into the same file; only the maven-publish plugin's jars remain.

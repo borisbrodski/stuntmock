@@ -119,4 +119,91 @@ class DiagnosticsTest {
             records.toString());
         assertTrue(records.stream().anyMatch(r -> r.contains("call Tools.tripled(2) -> default 0")), records.toString());
     }
+
+    // ---------------------------------------------------------------- robustness of rendering
+
+    /** Keywords in messages do not depend on the default locale ("VERIFY".toLowerCase() is "verıfy" in Turkish). */
+    @Test
+    void messagesDoNotDependOnTheDefaultLocale() {
+        java.util.Locale original = java.util.Locale.getDefault();
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        try {
+            stubPartially(Greeter.class);
+            String described = verify(Greeter::getGreeting).anyTimes().toString();
+            assertTrue(described.startsWith("verify(Greeter.getGreeting())"), described);
+        }
+        finally {
+            java.util.Locale.setDefault(original);
+        }
+    }
+
+    /**
+     * Every traced call renders its arguments; the rendering of one value is bounded, so that calls with large
+     * arguments cost neither memory in proportion to their number nor a dump nobody can read.
+     */
+    @Test
+    void largeArgumentsAreAbbreviated() {
+        StringBuilder megabyte = new StringBuilder();
+        for (int i = 0; i < 100_000; i++) {
+            megabyte.append("0123456789");
+        }
+        String large = megabyte.toString();
+        stubPartially(Greeter.class);
+        Greeter greeter = new Greeter();
+        for (int i = 0; i < 300; i++) {
+            greeter.greet(large + i);                 // 300 different megabyte strings: unbounded, a gigabyte of trace
+        }
+        String dump = dump();
+        assertTrue(dump.length() < 200_000, "dump length " + dump.length());
+        assertTrue(dump.contains("\"... (1000001 chars)"), dump.substring(0, 2000));
+    }
+
+    /** Fake with parameters of the kinds that render long. */
+    static class Sink {
+
+        static int sum(List< Integer > numbers) {
+            return numbers.size();
+        }
+
+        static String join(String[] words, int[] counts) {
+            return words.length + "/" + counts.length;
+        }
+
+        static String render(Object first, Object second) {
+            return "rendered";
+        }
+    }
+
+    @Test
+    void largeArraysAndCollectionsAreSummarized() {
+        stub(Sink.class);
+        List< Integer > numbers = new ArrayList<>();
+        for (int i = 0; i < 1000; i++) {
+            numbers.add(i);
+        }
+        String list = when(() -> Sink.sum(numbers)).toString();
+        assertTrue(list.startsWith("when(Sink.sum([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ... (1000 elements)]))"), list);
+        String array = when(() -> Sink.join(new String[] {"a", "b"}, new int[12])).toString();
+        assertTrue(array.startsWith("when(Sink.join([\"a\", \"b\"], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ... (12 elements)]))"), array);
+    }
+
+    /** A {@code toString()} that throws, or never returns, does not take the message down with it. */
+    @Test
+    void aBrokenToStringIsReplacedByTheIdentity() {
+        Object throwing = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("broken toString");
+            }
+        };
+        Object recursive = new Object() {
+            @Override
+            public String toString() {
+                return "again " + this;
+            }
+        };
+        stub(Sink.class);
+        String described = when(() -> Sink.render(throwing, recursive)).toString();
+        assertTrue(described.matches("(?s)when\\(Sink\\.render\\(@[0-9a-f]+, @[0-9a-f]+\\)\\).*"), described);
+    }
 }

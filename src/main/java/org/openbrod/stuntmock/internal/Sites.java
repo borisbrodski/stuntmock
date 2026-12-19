@@ -18,7 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Sites {
 
     private static final String OWN_PACKAGE = "org.openbrod.stuntmock.";
-    private static final StackWalker WALKER = StackWalker.getInstance();
+    /** Reflection frames are hidden by default; the walk needs them to see where the test runner begins. */
+    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.SHOW_REFLECT_FRAMES);
     private static final Set< String > IGNORED = ConcurrentHashMap.newKeySet();
     private static volatile int depth = 2;
 

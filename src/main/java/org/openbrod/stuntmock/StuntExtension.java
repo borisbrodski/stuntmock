@@ -6,7 +6,9 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.AfterAllCallback;
@@ -41,6 +43,9 @@ import org.openbrod.stuntmock.internal.Scope;
 public final class StuntExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback,
     AfterEachCallback, TestInstancePostProcessor, ParameterResolver {
 
+    /** The thread each open test class was set up on; Stunt's state is per thread, so its tests must run there too. */
+    private static final Map< Class< ? >, Thread > CLASS_THREADS = new ConcurrentHashMap<>();
+
     @Override
     public void beforeAll(ExtensionContext context) {
         Engine.install();
@@ -48,6 +53,7 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
         initialize(testClass); // static initializers of the test class and its base classes register resolvers
         StuntSettings.runInitialization(testClass.getName());
         Scope scope = Scope.openClassScope(testClass);
+        CLASS_THREADS.put(testClass, Thread.currentThread());
         try {
             StuntSettings.applyDefaults();
             if (StuntSettings.freezeClockEnabled()) {
@@ -65,13 +71,32 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
             }
         }
         catch (RuntimeException | Error e) {
+            CLASS_THREADS.remove(testClass);
             Scope.closeClassScope(); // a failed beforeAll must not leave the scope behind
             throw e;
         }
     }
 
+    /**
+     * Fails a test that JUnit runs on another thread than its class was set up on (parallel execution within
+     * the class): it would see none of the class's declarations and fail somewhere else, unexplained.
+     */
+    private static void requireClassThread(ExtensionContext context) {
+        Class< ? > testClass = context.getTestClass().orElse(null);
+        Thread classThread = testClass == null ? null : CLASS_THREADS.get(testClass);
+        if (classThread != null && classThread != Thread.currentThread()) {
+            throw new StuntException("Stunt keeps its state per thread, and " + testClass.getSimpleName()
+                + " was set up on thread \"" + classThread.getName() + "\" while this test runs on \""
+                + Thread.currentThread().getName() + "\": the tests of one class must run on one thread. Annotate"
+                + " the class with @Execution(ExecutionMode.SAME_THREAD), or set"
+                + " junit.jupiter.execution.parallel.mode.default = same_thread (test classes may still run in"
+                + " parallel to each other)");
+        }
+    }
+
     @Override
     public void postProcessTestInstance(Object testInstance, ExtensionContext context) {
+        requireClassThread(context);
         if (Scope.classScope() == null) {
             return; // per-class lifecycle: beforeAll binds the instance fields
         }
@@ -91,6 +116,7 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
 
     @Override
     public void beforeEach(ExtensionContext context) {
+        requireClassThread(context);
         Scope scope = Scope.testScope();
         if (scope == null) {
             scope = Scope.openTestScope(context.getDisplayName());
@@ -127,6 +153,7 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
 
     @Override
     public void afterAll(ExtensionContext context) {
+        CLASS_THREADS.remove(context.getRequiredTestClass());
         if (StuntSettings.freezeClockEnabled()) {
             CLOCK.afterAll(context);
         }

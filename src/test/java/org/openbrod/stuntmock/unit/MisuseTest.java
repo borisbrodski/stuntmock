@@ -138,4 +138,13 @@ class MisuseTest {
         String m = messageOf(() -> when(() -> anonymous.greet("x")));
         assertTrue(m.contains("was not intercepted"), m);
     }
+
+    /** A native method has no bytecode to instrument; mapping it says so instead of blaming the declaration. */
+    @Test
+    void nativeMethodCannotBeMapped() {
+        stubPartially(System.class);
+        String m = messageOf(() -> when(() -> System.currentTimeMillis()));
+        assertEquals("when: System.currentTimeMillis() is a native method; it has no bytecode Stunt could intercept."
+            + " Wrap the call in a method of your own and map that", m);
+    }
 }

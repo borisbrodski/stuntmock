@@ -237,7 +237,8 @@ public final class Dispatch implements StuntHandler {
 
     private static Object identityAnswer(Object self, String methodName, String descriptor, Object[] args) {
         if (methodName.equals("toString") && descriptor.equals("()Ljava/lang/String;")) {
-            return "handle of " + self.getClass().getSimpleName().replace("$StuntProxy", "") + "@"
+            Class< ? > proxied = Handles.proxiedType(self.getClass());
+            return "handle of " + (proxied != null ? proxied : self.getClass()).getSimpleName() + "@"
                 + Integer.toHexString(System.identityHashCode(self));
         }
         if (methodName.equals("hashCode") && descriptor.equals("()I")) {

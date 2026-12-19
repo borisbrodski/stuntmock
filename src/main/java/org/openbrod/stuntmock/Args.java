@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 
 import org.openbrod.stuntmock.internal.ArgMatcher;
 import org.openbrod.stuntmock.internal.MatcherStack;
+import org.openbrod.stuntmock.internal.Types;
 
 /**
  * Argument matchers for {@code when}/{@code verify}, used through the {@code arg} namespace:
@@ -51,10 +52,13 @@ public final class Args {
     /**
      * Matches any instance of {@code type} (or {@code null}). Also the way to pick an overload in the by-name
      * form or when the compiler cannot decide: {@code when(Greeter.class, g -> g.pick(arg.any(String.class)))}.
+     * Returns {@code null}, or zero for a primitive's type, so {@code arg.any(int.class)} and
+     * {@code arg.any(Integer.class)} can stand for a primitive parameter like {@link #anyInt()}.
      */
+    @SuppressWarnings("unchecked")
     public < T > T any(Class< T > type) {
         MatcherStack.push(ArgMatcher.any(type));
-        return null;
+        return (T) Types.zeroOf(type);
     }
 
     /** Matches any {@code int}; returns {@code 0}, which is what makes it usable for a primitive parameter. */

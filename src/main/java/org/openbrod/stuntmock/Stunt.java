@@ -531,13 +531,23 @@ public final class Stunt {
             }
             catch (Throwable t) {
                 throw new StuntException(kindName(kind) + ": the closure threw " + t + " before the call "
-                    + owner.getSimpleName() + "." + target.methodName() + " was reached", t);
+                    + owner.getSimpleName() + "." + target.methodName() + " was reached"
+                    + (t instanceof NullPointerException && !MatcherStack.isEmpty() ? ". A matcher that returns"
+                    + " null (any(), isNull(), notNull(), argThat(...), a captor of an object type) cannot stand"
+                    + " for a primitive parameter: use anyInt() and friends, intThat(...), any(int.class) or"
+                    + " arg.captor(int.class)" : ""), t);
             }
             finally {
                 scope.endCapture();
                 MatcherStack.clear();
             }
             if (!capture.done) {
+                Method called = Descriptors.find(owner, target.methodName(), target.descriptor());
+                if (called != null && Modifier.isNative(called.getModifiers())) {
+                    throw new StuntException(kindName(kind) + ": " + Descriptors.pretty(called) + " is a native"
+                        + " method; it has no bytecode Stunt could intercept. Wrap the call in a method of your"
+                        + " own and map that");
+                }
                 throw new StuntException(kindName(kind) + ": the call " + owner.getSimpleName() + "."
                     + target.methodName() + " in the closure was not intercepted. The receiver is not covered by"
                     + " a declaration (" + describe(candidates) + "): declare its class, or the object itself with "

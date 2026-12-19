@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 
 import org.openbrod.stuntmock.StuntException;
 
@@ -18,7 +19,7 @@ public final class Chain {
         WHEN, VERIFY;
 
         public String verb() {
-            return name().toLowerCase();
+            return name().toLowerCase(Locale.ROOT); // not the default locale: "VERIFY" is "verıfy" in Turkish
         }
     }
 

@@ -322,7 +322,7 @@ matchers; wrap values in `arg.eq(...)` to mix.
 
 | matcher | notes |
 |---|---|
-| `arg.any()` | anything, including `null`; **not for primitive parameters** (it returns `null`) |
+| `arg.any()` | anything, including `null`; **not for primitive parameters** (it returns `null`; the error says so) |
 | `arg.any(Foo.class)` | any `Foo` or `null`; also selects the overload |
 | `arg.anyInt()`, `anyLong()`, `anyDouble()`, `anyFloat()`, `anyBoolean()`, `anyShort()`, `anyByte()`, `anyChar()` | for primitive parameters |
 | `arg.anyString()`, `anyList()`, `anySet()`, `anyCollection()`, `anyMap()` | typed conveniences |
@@ -330,7 +330,7 @@ matchers; wrap values in `arg.eq(...)` to mix.
 | `arg.argThat((String s) -> s.length() > 5)` | the universal matcher; type the lambda parameter or use `arg.argThat(String.class, s -> ...)` |
 | `arg.intThat`, `longThat`, `doubleThat`, `booleanThat` | primitive predicates |
 | `arg.contains`, `startsWith`, `endsWith`, `matches` | string matchers |
-| `arg.captor(Foo.class)` / `captor.capture()` | records the argument; `captor.getValue()` / `getValues()` after the act |
+| `arg.captor(Foo.class)` / `captor.capture()` | records the argument; `captor.getValue()` / `getValues()` after the act. `arg.captor(int.class)` or `arg.captor(Integer.class)` for a primitive parameter |
 
 `any()`, `any(Class)`, the `any*` primitive and collection forms and `eq(...)` also exist unprefixed in `Stunt` and
 `WithStunt`, because they are written so often.
@@ -419,7 +419,10 @@ restart for every test. Instrumentation of a class is permanent for the JVM but 
 
 Both JUnit instance lifecycles are supported, and `@Nested` classes: a nested class opens its scope inside the
 enclosing class's scope, sees its declarations and class-level chains, and leaving it returns to the enclosing
-scope (the frozen clock included). Tests of one class run on one thread; parallel execution is not supported.
+scope (the frozen clock included). The tests of one class run on one thread: with JUnit's parallel execution,
+test classes may run in parallel to each other (`junit.jupiter.execution.parallel.mode.classes.default =
+concurrent`), the methods of a class may not (`mode.default = same_thread`, or `@Execution(SAME_THREAD)` on the
+class); a test that runs on another thread than its class is failed with that explanation.
 
 Scopes cannot leak from one class into the next. A `beforeAll` or `beforeEach` that fails inside Stunt (a bad
 declaration, say) closes the scope it opened before rethrowing. Should a class scope nevertheless still be
@@ -531,8 +534,22 @@ Dependencies: `byte-buddy`, `byte-buddy-agent`, `objenesis`. No Mockito.
 - Interfaces without a resolver need `@Stub(proxy = true)` / `stubProxy(...)` and are then instance mocks;
   `@StubPartially` is not available for them.
 - JDK classes can be declared, but their hierarchy is not walked (declaring `LocalDate` does not touch
-  `Object`); `java.lang.Object` and classes the JVM refuses to modify cannot be declared.
-- One test thread. Calls from threads the code under test spawns are real.
+  `Object`). A class is a JDK class if the JDK's class loaders define it: `javax.persistence` or `javax.inject`
+  come from libraries and are ordinary classes, hierarchy and resolvers included.
+- Core JDK classes cannot be declared, because Stunt's dispatcher and the JVM use them while a call is
+  intercepted: everything in `java.lang` and its subpackages except `System`, `Runtime` and `ProcessBuilder`,
+  the collections (`Collection`, `Map`, `Iterator` implementations, `Arrays`, `Collections`, `Objects`,
+  `Optional`), `java.util.concurrent`, `java.util.function`, `java.util.stream`, and JDK internals. The same
+  goes for primitives, arrays, classes the JVM refuses to modify (lambdas), and the classes of Stunt, ByteBuddy,
+  Objenesis and JUnit. The declaration is rejected with the reason; wrap such a call in a method of your own.
+  An instance mock (`stubProxy(Runnable.class)`) instruments nothing and is always possible.
+- Declaring a JDK class changes it for everything on the test thread while the test runs, the JDK's own code
+  included: `when(File.class, f -> f.exists()).thenReturn(true)` is also true for the class loader.
+- Native methods (`System.currentTimeMillis()`, `Thread.sleep` before Java 19) have no bytecode and cannot be
+  mapped; the error says so.
+- The tests of one class run on one thread, the one the class was set up on; a test JUnit runs elsewhere
+  (parallel execution within a class) is failed with the reason. Test classes may run in parallel to each
+  other. Calls from threads the code under test spawns are real.
 - No ordering assertions between different calls. The call trace in the dump is numbered, so an in-order
   verifier can be added on top without changing the chain model.
 

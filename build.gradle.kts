@@ -1,5 +1,6 @@
 plugins {
     `java-library`
+    jacoco
     id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
@@ -71,7 +72,7 @@ tasks.test {
     }
     // Guard against silently losing tests (a refactoring that drops a block): the suite must not shrink.
     // Raise the number when tests are added; lower it only in a commit that deliberately removes tests.
-    val expectedMinTests = 286
+    val expectedMinTests = 322
     var executed = 0L
     addTestListener(object : TestListener {
         override fun beforeSuite(suite: TestDescriptor) = Unit
@@ -85,6 +86,23 @@ tasks.test {
         if (executed < expectedMinTests) {
             throw GradleException("Test suite shrank: $executed tests executed, expected at least $expectedMinTests")
         }
+    }
+}
+
+// Coverage is opt-in, because the JaCoCo agent is a second class-file transformer next to Stunt's own:
+// ./gradlew test jacocoTestReport -Pcoverage   ->  build/reports/jacoco/test/html/index.html
+jacoco {
+    toolVersion = "0.8.14"
+}
+tasks.test {
+    extensions.configure<JacocoTaskExtension> {
+        isEnabled = providers.gradleProperty("coverage").isPresent
+    }
+}
+tasks.jacocoTestReport {
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
     }
 }
 

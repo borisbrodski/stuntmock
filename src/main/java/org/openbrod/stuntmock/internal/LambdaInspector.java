@@ -12,6 +12,7 @@ import net.bytebuddy.jar.asm.ClassVisitor;
 import net.bytebuddy.jar.asm.MethodVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
 import net.bytebuddy.jar.asm.Type;
+import net.bytebuddy.utility.OpenedClassReader;
 
 /**
  * Reads what a serializable lambda or method reference does without executing it: the last method call in a
@@ -73,7 +74,8 @@ public final class LambdaInspector {
             throw new StuntException("Cannot read the bytecode of " + lambda.getImplClass(), e);
         }
         LastCallFinder finder = new LastCallFinder(lambda.getImplMethodName(), lambda.getImplMethodSignature());
-        new ClassReader(bytes).accept(finder, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
+        // OpenedClassReader also reads class files of a Java version newer than the bundled ASM knows
+        OpenedClassReader.of(bytes).accept(finder, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
         if (finder.owner == null) {
             throw new StuntException("The closure does not call any method; when(...)/verify(...) needs exactly one"
                 + " call such as when(() -> service.find(any()))");
@@ -149,7 +151,7 @@ public final class LambdaInspector {
         int opcode;
 
         LastCallFinder(String methodName, String methodDescriptor) {
-            super(Opcodes.ASM9);
+            super(OpenedClassReader.ASM_API);
             this.methodName = methodName;
             this.methodDescriptor = methodDescriptor;
         }
@@ -159,7 +161,7 @@ public final class LambdaInspector {
             if (!n.equals(methodName) || !d.equals(methodDescriptor)) {
                 return null;
             }
-            return new MethodVisitor(Opcodes.ASM9) {
+            return new MethodVisitor(OpenedClassReader.ASM_API) {
                 @Override
                 public void visitMethodInsn(int op, String o, String nm, String desc, boolean itf) {
                     if (nm.equals("<init>")) {

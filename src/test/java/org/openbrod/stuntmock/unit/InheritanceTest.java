@@ -53,4 +53,39 @@ class InheritanceTest {
         when(() -> g.greet("Bob")).thenReturn("via interface");
         assertEquals("via interface", g.greet("Bob"));
     }
+
+    // ---------------------------------------------------------------- a default method shadowed by a superclass
+
+    /** Fake: an interface whose default method the implementing class inherits from its superclass instead. */
+    interface Named {
+        default String name() {
+            return "from-interface";
+        }
+    }
+
+    static class NamedBase {
+        public String name() {
+            return "from-superclass";
+        }
+    }
+
+    static class NamedThing extends NamedBase implements Named {
+    }
+
+    /**
+     * The JVM selects the superclass's method over an interface's default method of the same signature, and so
+     * does Stunt: the method belongs to {@code NamedBase}, for {@code mtd.declaredIn} and for messages alike.
+     */
+    @Test
+    void superclassMethodWinsOverInterfaceDefault() {
+        stubPartially(NamedThing.class);
+        assertEquals("from-superclass", new NamedThing().name());
+
+        String described = verify(NamedThing.class, mtd.declaredIn(NamedBase.class)).times(1).toString();
+        assertTrue(described.startsWith("verify(NamedThing.<declaredIn(NamedBase)>)"), described);
+        org.openbrod.stuntmock.StuntException e = assertThrows(org.openbrod.stuntmock.StuntException.class,
+            () -> when(NamedThing.class, mtd.declaredIn(Named.class)));
+        assertTrue(e.getMessage().contains("no method of NamedThing matches"), e.getMessage());
+        new NamedThing().name();
+    }
 }

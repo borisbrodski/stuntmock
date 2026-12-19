@@ -113,7 +113,7 @@ public interface Answer {
         }
 
         int size() {
-            return values instanceof Collection< ? > c ? c.size() : -1;
+            return values instanceof Collection< ? > ? ((Collection< ? >) values).size() : -1;
         }
 
         @Override

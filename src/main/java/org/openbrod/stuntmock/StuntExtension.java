@@ -2,15 +2,16 @@ package org.openbrod.stuntmock;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -25,6 +26,7 @@ import org.openbrod.stuntmock.internal.Engine;
 import org.openbrod.stuntmock.internal.MatcherStack;
 import org.openbrod.stuntmock.internal.Declaration;
 import org.openbrod.stuntmock.internal.Scope;
+import org.openbrod.stuntmock.time.FrozenClock;
 
 /**
  * Drives the Stunt lifecycle: {@code @ExtendWith(StuntExtension.class)} on the test class (or automatic
@@ -42,6 +44,9 @@ import org.openbrod.stuntmock.internal.Scope;
  */
 public final class StuntExtension implements BeforeAllCallback, AfterAllCallback, BeforeEachCallback,
     AfterEachCallback, TestInstancePostProcessor, ParameterResolver {
+
+    /** Drives the frozen clock for every class when {@code StuntSettings.freezeClock(true)} is set. */
+    private static final FrozenClock CLOCK = new FrozenClock();
 
     /** The thread each open test class was set up on; Stunt's state is per thread, so its tests must run there too. */
     private static final Map< Class< ? >, Thread > CLASS_THREADS = new ConcurrentHashMap<>();
@@ -111,9 +116,6 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
         }
     }
 
-    /** Drives the frozen clock for every class when {@code StuntSettings.freezeClock(true)} is set. */
-    private static final org.openbrod.stuntmock.time.FrozenClock CLOCK = new org.openbrod.stuntmock.time.FrozenClock();
-
     @Override
     public void beforeEach(ExtensionContext context) {
         requireClassThread(context);
@@ -124,7 +126,7 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
         if (StuntSettings.freezeClockEnabled()) {
             CLOCK.beforeEach(context);
         }
-        Optional< java.lang.reflect.Method > method = context.getTestMethod();
+        Optional< Method > method = context.getTestMethod();
         if (method.isPresent()) {
             try {
                 declareAnnotations(scope, method.get(), "@%s on " + method.get().getName() + "()");
@@ -264,12 +266,12 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
     /** Whether {@code @Stub}/{@code @StubPartially} on {@code element} lists {@code type}. */
     private static boolean declaredOn(AnnotatedElement element, Class< ? > type) {
         for (Stub stub : element.getAnnotationsByType(Stub.class)) {
-            if (java.util.Arrays.asList(stub.value()).contains(type)) {
+            if (Arrays.asList(stub.value()).contains(type)) {
                 return true;
             }
         }
         for (StubPartially partially : element.getAnnotationsByType(StubPartially.class)) {
-            if (java.util.Arrays.asList(partially.value()).contains(type)) {
+            if (Arrays.asList(partially.value()).contains(type)) {
                 return true;
             }
         }
@@ -312,10 +314,5 @@ public final class StuntExtension implements BeforeAllCallback, AfterAllCallback
 
     private static boolean isStrict(AnnotatedElement element) {
         return element.getAnnotationsByType(Verify.class).length > 0 || element.getAnnotationsByType(Audit.class).length > 0;
-    }
-
-    /** True if the test class runs with {@code @TestInstance(PER_CLASS)}. */
-    static boolean perClass(ExtensionContext context) {
-        return context.getTestInstanceLifecycle().map(l -> l == TestInstance.Lifecycle.PER_CLASS).orElse(false);
     }
 }

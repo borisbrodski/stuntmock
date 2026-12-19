@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.openbrod.stuntmock.fakes.Greeter;
 import org.openbrod.stuntmock.Invocation;
 import org.openbrod.stuntmock.Stub;
 import org.openbrod.stuntmock.StubPartially;
@@ -285,5 +286,22 @@ class MethodGroupTest {
         String dump = dump();
         assertTrue(dump.contains(".<getters>)"), dump);
         assertTrue(dump.contains("default behaviour [1/*]"), dump);
+    }
+
+    // ---------------------------------------------------------------- the remaining matchers and combinators
+
+    @Test
+    void privateMethodsNotAndAnd() {
+        Greeter greeter = audit(new Greeter());
+        String described = when(greeter, mtd.privateMethods()).thenDoNothing().toString();
+        assertTrue(described.startsWith("when(Greeter@"), described);
+        assertTrue(described.contains(".<privateMethods>)"), described);
+        when(greeter, mtd.not(mtd.privateMethods()).and(mtd.named("greet"))).anyTimes();
+        assertNull(greeter.greet("Ann"), "greet runs, the private method it calls is skipped");
+
+        assertEquals("not privateMethods and named(\"greet\")",
+            mtd.not(mtd.privateMethods()).and(mtd.named("greet")).toString());
+        assertEquals("getters or setters except named(\"getId\")",
+            mtd.getters().or(mtd.setters()).except(mtd.named("getId")).describe());
     }
 }

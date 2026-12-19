@@ -1,14 +1,20 @@
 package org.openbrod.stuntmock.internal;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.openbrod.stuntmock.MethodMatcher;
+import org.openbrod.stuntmock.MissingCallError;
 import org.openbrod.stuntmock.Mode;
 import org.openbrod.stuntmock.StuntException;
 import org.openbrod.stuntmock.TypeResolver;
@@ -35,18 +41,25 @@ public final class Scope {
     private final boolean classScope;
     private final List< Declaration > declarations = new ArrayList<>();
     private final Map< Object, Declaration > handles = new IdentityHashMap<>();
+    /** Declarations made strict in this scope (class scope: every test; test scope: this test only). */
+    private final Set< Declaration > strict = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List< Chain > chains = new ArrayList<>();
-    private final CallTrace trace;
+    private final CallTrace trace = new CallTrace();
     private final List< AssertionError > failures = new ArrayList<>();
+    /** The capture a {@code when}/{@code verify} closure is running under, else {@code null}. */
     private Capture capture;
+    /** The one call {@code Invocation.callOriginal()} lets through to the original, else {@code null}. */
     private Bypass bypass;
+    /** The label of the {@code StuntSettings.infrastructure(...)} block that is running, else {@code null}. */
+    private String group;
+    /** Depth of infrastructure chains answering; their internal calls are not traced. */
+    private int quiet;
 
     private Scope(Scope parent, String name, Class< ? > testClass, boolean classScope) {
         this.parent = parent;
         this.name = name;
         this.testClass = testClass;
         this.classScope = classScope;
-        this.trace = new CallTrace();
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -88,17 +101,22 @@ public final class Scope {
             throw new StuntException("A test scope is already open (" + TEST_SCOPE.get().name + ")");
         }
         Scope scope = new Scope(classScope, name, null, false);
-        java.util.ArrayDeque< Scope > levels = new java.util.ArrayDeque<>();
-        for (Scope s = classScope; s != null; s = s.parent) {
-            levels.push(s);
-        }
-        for (Scope level : levels) {
+        for (Scope level : outermostFirst(classScope)) {
             for (Chain template : level.chains) {
                 scope.chains.add(template.instantiate());
             }
         }
         TEST_SCOPE.set(scope);
         return scope;
+    }
+
+    /** The scope and the scopes it is nested in, the outermost (the top-level test class) first. */
+    private static Deque< Scope > outermostFirst(Scope innermost) {
+        Deque< Scope > levels = new ArrayDeque<>();
+        for (Scope s = innermost; s != null; s = s.parent) {
+            levels.push(s);
+        }
+        return levels;
     }
 
     public static void closeTestScope() {
@@ -199,101 +217,125 @@ public final class Scope {
             }
             return existing;
         }
-        Class< ? > implementation = null;
-        Object resolvedInstance = null;
-        if (!Hierarchy.isJdk(type)) {
-            for (TypeResolver resolver : resolvers()) {
-                Object instance;
-                try {
-                    instance = resolver.instanceOf(type);
-                }
-                catch (RuntimeException | LinkageError e) {
-                    throw new StuntException("TypeResolver " + resolver.getClass().getName() + " threw while resolving "
-                        + type.getName() + " (instanceOf): " + e, e);
-                }
-                if (instance == null) {
-                    continue;
-                }
-                try {
-                    implementation = resolver.implementationOf(type, instance);
-                }
-                catch (RuntimeException | LinkageError e) {
-                    throw new StuntException("TypeResolver " + resolver.getClass().getName() + " threw while resolving "
-                        + type.getName() + " (implementationOf): " + e, e);
-                }
-                if (implementation == null) {
-                    throw new StuntException("TypeResolver " + resolver.getClass().getName() + " returned an instance for "
-                        + type.getName() + " but no implementation class");
-                }
-                if (!implementation.isInstance(instance)) {
-                    throw new StuntException("TypeResolver " + resolver.getClass().getName() + " returned "
-                        + implementation.getName() + " for " + type.getName() + ", but its instance is a "
-                        + instance.getClass().getName());
-                }
-                if (!type.isAssignableFrom(implementation)) {
-                    throw new StuntException("TypeResolver " + resolver.getClass().getName() + " returned "
-                        + implementation.getName() + " for " + type.getName() + ", which is not a " + type.getSimpleName());
-                }
-                resolvedInstance = instance;
-                break;
-            }
+        Resolved resolved = resolve(type);
+        if (resolved == null) {
+            return isAbstract(type) ? declareProxy(type, mode, declaredAt, proxyRequested)
+                : declareClass(type, type, null, mode, declaredAt, proxyRequested);
         }
-        boolean proxy = false;
-        if (implementation == null) {
-            boolean abstractType = type.isInterface() || Modifier.isAbstract(type.getModifiers());
-            if (proxyRequested && !abstractType) {
-                throw new StuntException(type.getName() + " is a class and is intercepted in place; proxy is for an"
-                    + " interface or abstract class without resolver. Declare it with @Stub / stub(" + type.getSimpleName()
-                    + ".class)");
-            }
-            if (abstractType) {
-                String what = type.isInterface() ? "an interface" : "abstract";
-                if (mode == Mode.PARTIAL) {
-                    throw new StuntException(type.getName() + " is " + what + " and no TypeResolver provided its"
-                        + " instance, so there is no original code to run: @StubPartially is not possible. Declare the"
-                        + " implementation class, or register a TypeResolver");
-                }
-                if (!proxyRequested) {
-                    throw new StuntException(type.getName() + " is " + what + " and no TypeResolver provided its"
-                        + " instance. Register one (StuntSettings.addTypeResolver) before the first test class opens:"
-                        + " a static field is bound before any @BeforeAll runs, so use a static initializer or"
-                        + " META-INF/services. Or declare the implementation class, or ask for an instance mock"
-                        + " explicitly with @Stub(proxy = true) / stubProxy(" + type.getSimpleName() + ".class),"
-                        + " which the test then has to hand to the code under test");
-                }
-                proxy = true;
-            }
-            implementation = type;
-        }
-        else if (proxyRequested) {
-            throw new StuntException(type.getName() + " is resolved to " + implementation.getName()
+        if (proxyRequested) {
+            throw new StuntException(type.getName() + " is resolved to " + resolved.implementation.getName()
                 + " by a TypeResolver; proxy is only for types no resolver knows");
         }
-        if (!proxy && (implementation.isInterface() || Modifier.isAbstract(implementation.getModifiers()))) {
-            throw new StuntException("TypeResolver returned " + implementation.getName() + " for " + type.getName()
-                + ", but that is not a concrete class");
+        if (isAbstract(resolved.implementation)) {
+            throw new StuntException("TypeResolver returned " + resolved.implementation.getName() + " for "
+                + type.getName() + ", but that is not a concrete class");
         }
-        if (findDeclared(implementation) != null) {
-            Declaration other = findDeclared(implementation);
+        Declaration other = findDeclared(resolved.implementation);
+        if (other != null) {
             if (other.mode() != mode) {
-                throw new StuntException(type.getName() + " resolves to " + implementation.getName()
+                throw new StuntException(type.getName() + " resolves to " + resolved.implementation.getName()
                     + ", which is already declared as " + other.mode().annotation() + " (" + Sites.firstLine(other.declaredAt()) + ")");
             }
             return other;
         }
-        Object handle;
-        if (proxy) {
-            handle = Handles.proxy(type);
-            implementation = handle.getClass();
+        return declareClass(type, resolved.implementation, resolved.instance, mode, declaredAt, false);
+    }
+
+    private static boolean isAbstract(Class< ? > type) {
+        return type.isInterface() || Modifier.isAbstract(type.getModifiers());
+    }
+
+    /** What a {@link TypeResolver} answered for a declared type. */
+    private static final class Resolved {
+
+        final Object instance;
+        final Class< ? > implementation;
+
+        Resolved(Object instance, Class< ? > implementation) {
+            this.instance = instance;
+            this.implementation = implementation;
         }
-        else {
-            Engine.instrument(implementation);
-            handle = resolvedInstance != null ? resolvedInstance : Handles.uninitialized(implementation);
+    }
+
+    /** Asks the resolvers in registration order; the first that knows the type wins. {@code null} if none does. */
+    private static Resolved resolve(Class< ? > type) {
+        if (Hierarchy.isJdk(type)) {
+            return null; // JDK types are never offered to resolvers
         }
-        Declaration declaration = new Declaration(type, implementation, mode, handle, proxy, declaredAt, this,
-            currentGroup());
+        for (TypeResolver resolver : resolvers()) {
+            String resolverName = "TypeResolver " + resolver.getClass().getName();
+            Object instance;
+            try {
+                instance = resolver.instanceOf(type);
+            }
+            catch (RuntimeException | LinkageError e) {
+                throw new StuntException(resolverName + " threw while resolving " + type.getName() + " (instanceOf): "
+                    + e, e);
+            }
+            if (instance == null) {
+                continue;
+            }
+            Class< ? > implementation;
+            try {
+                implementation = resolver.implementationOf(type, instance);
+            }
+            catch (RuntimeException | LinkageError e) {
+                throw new StuntException(resolverName + " threw while resolving " + type.getName()
+                    + " (implementationOf): " + e, e);
+            }
+            if (implementation == null) {
+                throw new StuntException(resolverName + " returned an instance for " + type.getName()
+                    + " but no implementation class");
+            }
+            if (!implementation.isInstance(instance)) {
+                throw new StuntException(resolverName + " returned " + implementation.getName() + " for "
+                    + type.getName() + ", but its instance is a " + instance.getClass().getName());
+            }
+            if (!type.isAssignableFrom(implementation)) {
+                throw new StuntException(resolverName + " returned " + implementation.getName() + " for "
+                    + type.getName() + ", which is not a " + type.getSimpleName());
+            }
+            return new Resolved(instance, implementation);
+        }
+        return null;
+    }
+
+    /** A class intercepted in place; its handle is the resolver's instance, or an uninitialized instance. */
+    private Declaration declareClass(Class< ? > type, Class< ? > implementation, Object resolvedInstance, Mode mode,
+                                     String declaredAt, boolean proxyRequested) {
+        if (proxyRequested) {
+            throw new StuntException(type.getName() + " is a class and is intercepted in place; proxy is for an"
+                + " interface or abstract class without resolver. Declare it with @Stub / stub(" + type.getSimpleName()
+                + ".class)");
+        }
+        Engine.instrument(implementation);
+        Object handle = resolvedInstance != null ? resolvedInstance : Handles.uninitialized(implementation);
+        return add(Declaration.ofType(type, implementation, mode, handle, false, declaredAt, currentGroup()));
+    }
+
+    /** An interface or abstract class no resolver knows: an instance mock, and only if the test asked for one. */
+    private Declaration declareProxy(Class< ? > type, Mode mode, String declaredAt, boolean proxyRequested) {
+        String what = type.isInterface() ? "an interface" : "abstract";
+        if (mode == Mode.PARTIAL) {
+            throw new StuntException(type.getName() + " is " + what + " and no TypeResolver provided its"
+                + " instance, so there is no original code to run: @StubPartially is not possible. Declare the"
+                + " implementation class, or register a TypeResolver");
+        }
+        if (!proxyRequested) {
+            throw new StuntException(type.getName() + " is " + what + " and no TypeResolver provided its"
+                + " instance. Register one (StuntSettings.addTypeResolver) before the first test class opens:"
+                + " a static field is bound before any @BeforeAll runs, so use a static initializer or"
+                + " META-INF/services. Or declare the implementation class, or ask for an instance mock"
+                + " explicitly with @Stub(proxy = true) / stubProxy(" + type.getSimpleName() + ".class),"
+                + " which the test then has to hand to the code under test");
+        }
+        Object handle = Handles.proxy(type);
+        return add(Declaration.ofType(type, handle.getClass(), mode, handle, true, declaredAt, currentGroup()));
+    }
+
+    private Declaration add(Declaration declaration) {
         declarations.add(declaration);
-        handles.put(handle, declaration);
+        handles.put(declaration.handle(), declaration);
         return declaration;
     }
 
@@ -315,13 +357,8 @@ public final class Scope {
             }
             return existing;
         }
-        Class< ? > implementation = object.getClass();
-        Engine.instrument(implementation);
-        Declaration declaration = new Declaration(implementation, implementation, mode, object, false, true,
-            declaredAt, this, currentGroup());
-        declarations.add(declaration);
-        handles.put(object, declaration);
-        return declaration;
+        Engine.instrument(object.getClass());
+        return add(Declaration.ofInstance(object, mode, declaredAt, currentGroup()));
     }
 
     private Declaration findDeclared(Class< ? > type) {
@@ -335,22 +372,26 @@ public final class Scope {
         return null;
     }
 
+    /** Every declaration this scope sees, those of the enclosing scopes first. */
     public List< Declaration > declarations() {
         List< Declaration > result = new ArrayList<>();
-        java.util.ArrayDeque< Scope > levels = new java.util.ArrayDeque<>();
-        for (Scope s = this; s != null; s = s.parent) {
-            levels.push(s);
-        }
-        for (Scope level : levels) {
+        for (Scope level : outermostFirst(this)) {
             result.addAll(level.declarations);
         }
         return result;
     }
 
-    /** The declaration a call on {@code receiver} belongs to, most specific class first. */
+    /** The declaration a call on {@code receiver} belongs to: the most specific, among equals the newest. */
     public Declaration declarationFor(Object receiver) {
-        Declaration best = null;
-        for (Declaration d : declarations()) {
+        return mostSpecificFor(receiver, null);
+    }
+
+    /** {@link #declarationFor} without building a list: it runs for every intercepted call. */
+    private Declaration mostSpecificFor(Object receiver, Declaration best) {
+        if (parent != null) {
+            best = parent.mostSpecificFor(receiver, best);
+        }
+        for (Declaration d : declarations) {
             if (d.covers(receiver) && (best == null || d.moreSpecificThan(best))) {
                 best = d;
             }
@@ -360,8 +401,14 @@ public final class Scope {
 
     /** The declaration a static call declared in the named class belongs to. */
     Declaration declarationForStatic(String declaringTypeName) {
-        Declaration best = null;
-        for (Declaration d : declarations()) {
+        return mostSpecificForStatic(declaringTypeName, null);
+    }
+
+    private Declaration mostSpecificForStatic(String declaringTypeName, Declaration best) {
+        if (parent != null) {
+            best = parent.mostSpecificForStatic(declaringTypeName, best);
+        }
+        for (Declaration d : declarations) {
             if (d.coversStatic(declaringTypeName) && (best == null || d.moreSpecificThan(best))) {
                 best = d;
             }
@@ -414,14 +461,14 @@ public final class Scope {
 
     // ---------------------------------------------------------------- chains
 
-    public Chain newGroupChain(Chain.Kind kind, Declaration declaration,
-                               org.openbrod.stuntmock.MethodMatcher matcher, Object receiver, String declaredAt) {
+    public Chain newGroupChain(Chain.Kind kind, Declaration declaration, MethodMatcher matcher, Object receiver,
+                               String declaredAt) {
         Chain chain = new Chain(kind, declaration, matcher, receiver, declaredAt, isClassScope(), currentGroup());
         chains.add(chain);
         return chain;
     }
 
-    public Chain newChain(Chain.Kind kind, Declaration declaration, java.lang.reflect.Method method, Object receiver,
+    public Chain newChain(Chain.Kind kind, Declaration declaration, Method method, Object receiver,
                           List< ArgMatcher > matchers, String declaredAt) {
         Chain chain = new Chain(kind, declaration, method, receiver, matchers, declaredAt, isClassScope(),
             currentGroup());
@@ -431,13 +478,6 @@ public final class Scope {
 
     List< Chain > chains() {
         return chains;
-    }
-
-    /** Seals every chain so the next call dispatches against fixed counts. */
-    void sealChains() {
-        for (Chain chain : chains) {
-            chain.seal();
-        }
     }
 
     // ---------------------------------------------------------------- capture, bypass, internal guard
@@ -476,7 +516,17 @@ public final class Scope {
         this.capture = null;
     }
 
-    private record Bypass(Object receiver, String methodName, String descriptor) {
+    private static final class Bypass {
+
+        final Object receiver;
+        final String methodName;
+        final String descriptor;
+
+        Bypass(Object receiver, String methodName, String descriptor) {
+            this.receiver = receiver;
+            this.methodName = methodName;
+            this.descriptor = descriptor;
+        }
     }
 
     void bypassNext(Object receiver, String methodName, String descriptor) {
@@ -518,11 +568,6 @@ public final class Scope {
     void fail(AssertionError error) {
         failures.add(error);
     }
-
-    private String group;
-    private int quiet;
-    /** Declarations made strict in this scope (class scope: every test; test scope: this test only). */
-    private final Set< Declaration > strict = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** Whether unmapped calls on this declaration fail, in this scope or an enclosing one. */
     public boolean isStrict(Declaration declaration) {
@@ -601,7 +646,7 @@ public final class Scope {
                 sb.append("  ").append(m).append('\n');
             }
             sb.append(Dump.focused(this, firstMissing));
-            throw new org.openbrod.stuntmock.MissingCallError(sb.toString());
+            throw new MissingCallError(sb.toString());
         }
     }
 

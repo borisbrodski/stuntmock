@@ -48,6 +48,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   before failing. It now runs once, and every class fails with its cause.
 - Mapping a native method (`System.currentTimeMillis()`) blamed the declaration; the message now names the
   reason.
+- `Invocation.callOriginal()` in a `thenDo` on an instance mock recursed until the stack overflowed; it now
+  says that an instance mock has no original code.
 - On JDK 24+ the test run printed a "terminally deprecated method in sun.misc.Unsafe" warning, caused by
   ByteBuddy's `AgentBuilder`. Stunt now registers a class file transformer of its own that looks at declared
   classes only, which also takes the agent out of the loading of every other class.

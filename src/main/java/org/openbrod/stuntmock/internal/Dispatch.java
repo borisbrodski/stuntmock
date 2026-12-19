@@ -14,6 +14,9 @@ import org.openbrod.stuntmock.dispatch.StuntResult;
  */
 public final class Dispatch implements StuntHandler {
 
+    /** Marker: no chain has an opinion on the call. Distinct from {@code null}, which means "run the original". */
+    private static final StuntResult NO_CHAIN = StuntResult.returning(null);
+
     @Override
     public StuntResult onCall(Object self, String declaringType, String methodName, String descriptor,
                               Object[] args) {
@@ -81,28 +84,9 @@ public final class Dispatch implements StuntHandler {
             Method method = Descriptors.find(declaration.implementation(), methodName, descriptor);
             return StuntResult.returning(method == null ? null : Types.defaultValue(method.getReturnType()));
         }
-        // newest matching chain decides: it answers while it has steps left; an exhausted verify chain fails the
-        // call (its count is an assertion); an exhausted when chain has no opinion and defers to older chains
-        // a chain for one signature beats a chain for a group of methods, whatever the order; among equals the
-        // newest wins
-        List< Chain > chains = scope.chains();
-        for (int pass = 0; pass < 2; pass++) {
-        for (int i = chains.size() - 1; i >= 0; i--) {
-            Chain chain = chains.get(i);
-            if (chain.isGroup() != (pass == 1) || !chain.matches(declaration, self, methodName, descriptor, args)) {
-                continue;
-            }
-            if (!chain.exhausted()) {
-                return answer(scope, declaration, chain, chain.methodFor(declaration, methodName, descriptor), self,
-                    descriptor, args);
-            }
-            if (chain.kind() == Chain.Kind.VERIFY) {
-                return fail(scope, declaration, self, methodName, args, new UnexpectedCallError(
-                    "Unexpected call " + describe(declaration, self, methodName, args) + ": " + chain.describeShort()
-                        + " is already satisfied and allows no further call\n    " + chain.describe() + "\n"
-                        + Dump.focused(scope, declaration)));
-            }
-        }
+        StuntResult chained = answerFromChain(scope, declaration, self, methodName, descriptor, args);
+        if (chained != NO_CHAIN) {
+            return chained;
         }
         Object handleAnswer = handleMethodAnswer(scope, self, methodName, descriptor, args);
         if (handleAnswer != null) {
@@ -110,6 +94,37 @@ public final class Dispatch implements StuntHandler {
             return StuntResult.returning(handleAnswer);
         }
         return unmapped(scope, declaration, self, methodName, descriptor, args);
+    }
+
+    /**
+     * The newest matching chain decides: it answers while it has steps left; an exhausted verify chain fails the
+     * call (its count is an assertion); an exhausted when chain has no opinion and defers to older chains. A
+     * chain for one signature beats a chain for a group of methods, whatever the order; among equals the newest
+     * wins.
+     */
+    private static StuntResult answerFromChain(Scope scope, Declaration declaration, Object self, String methodName,
+                                               String descriptor, Object[] args) {
+        List< Chain > chains = scope.chains();
+        for (int pass = 0; pass < 2; pass++) {
+            boolean groups = pass == 1;
+            for (int i = chains.size() - 1; i >= 0; i--) {
+                Chain chain = chains.get(i);
+                if (chain.isGroup() != groups || !chain.matches(declaration, self, methodName, descriptor, args)) {
+                    continue;
+                }
+                if (!chain.exhausted()) {
+                    return answer(scope, declaration, chain, chain.methodFor(declaration, methodName, descriptor),
+                        self, descriptor, args);
+                }
+                if (chain.kind() == Chain.Kind.VERIFY) {
+                    return fail(scope, declaration, self, methodName, args, new UnexpectedCallError(
+                        "Unexpected call " + describe(declaration, self, methodName, args) + ": "
+                            + chain.describeShort() + " is already satisfied and allows no further call\n    "
+                            + chain.describe() + "\n" + Dump.focused(scope, declaration)));
+                }
+            }
+        }
+        return NO_CHAIN;
     }
 
     /** The trace, or a discarding one while an infrastructure chain is answering. */
@@ -141,17 +156,12 @@ public final class Dispatch implements StuntHandler {
             }
         }
         catch (Throwable t) {
-            trace(scope).record(declaration, self, method.getName(), args,
-                chain.describeShort() + " step threw " + t.getClass().getSimpleName(), chain.group());
-            Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> "
-                + chain.describeShort() + " -> threw " + t);
+            answered(scope, declaration, chain, self, method, args, "step threw " + t.getClass().getSimpleName(),
+                "threw " + t);
             return StuntResult.throwing(t);
         }
         if (value == Answer.PROCEED) {
-            trace(scope).record(declaration, self, method.getName(), args,
-                chain.describeShort() + " -> original", chain.group());
-            Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> "
-                + chain.describeShort() + " -> original");
+            answered(scope, declaration, chain, self, method, args, "-> original", "original");
             return null;
         }
         if (value == Answer.MODE_DEFAULT) {
@@ -159,26 +169,28 @@ public final class Dispatch implements StuntHandler {
             // a @Verify class (a strict audit), the default value for a @Stub class. On a proxy there is no real
             // code, so it answers the default value as well.
             if (declaration.mode() != Mode.STUB && !declaration.proxy()) {
-                trace(scope).record(declaration, self, method.getName(), args,
-                    chain.describeShort() + " -> original", chain.group());
-                Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> "
-                    + chain.describeShort() + " -> original");
+                answered(scope, declaration, chain, self, method, args, "-> original", "original");
                 return null;
             }
             Object defaultValue = Types.defaultValue(method.getReturnType());
-            trace(scope).record(declaration, self, method.getName(), args,
-                chain.describeShort() + " -> default " + Types.format(defaultValue), chain.group());
-            Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> "
-                + chain.describeShort() + " -> default " + Types.format(defaultValue));
+            String outcome = "default " + Types.format(defaultValue);
+            answered(scope, declaration, chain, self, method, args, "-> " + outcome, outcome);
             return StuntResult.returning(defaultValue);
         }
         Object coerced = method.getReturnType() == void.class ? null
             : Types.coerce(value, method.getReturnType(), chain.describeShort());
-        trace(scope).record(declaration, self, method.getName(), args, chain.describeShort() + " -> "
-            + Types.format(coerced), chain.group());
-        Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> "
-            + chain.describeShort() + " -> " + Types.format(coerced));
+        String formatted = Types.format(coerced);
+        answered(scope, declaration, chain, self, method, args, "-> " + formatted, formatted);
         return StuntResult.returning(coerced);
+    }
+
+    /** Records what a chain did with a call, in the trace of the scope and in the debug log. */
+    private static void answered(Scope scope, Declaration declaration, Chain chain, Object self, Method method,
+                                 Object[] args, String traced, String logged) {
+        trace(scope).record(declaration, self, method.getName(), args, chain.describeShort() + " " + traced,
+            chain.group());
+        Log.debug(() -> "call " + describe(declaration, self, method.getName(), args) + " -> " + chain.describeShort()
+            + " -> " + logged);
     }
 
     /** {@code toString()}, {@code hashCode()} and {@code equals(Object)}: never mocked implicitly. */

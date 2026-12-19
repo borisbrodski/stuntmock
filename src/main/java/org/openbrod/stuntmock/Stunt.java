@@ -4,7 +4,11 @@ import java.io.Serializable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.openbrod.stuntmock.internal.ArgMatcher;
 import org.openbrod.stuntmock.internal.Chain;
@@ -60,6 +64,7 @@ public final class Stunt {
         return arg.any(type);
     }
 
+    /** {@code arg.anyInt()}; the {@code any*} forms below are the same shortcuts for the other parameter types. */
     public static int anyInt() {
         return arg.anyInt();
     }
@@ -96,19 +101,19 @@ public final class Stunt {
         return arg.anyString();
     }
 
-    public static < T > java.util.List< T > anyList() {
+    public static < T > List< T > anyList() {
         return arg.anyList();
     }
 
-    public static < T > java.util.Set< T > anySet() {
+    public static < T > Set< T > anySet() {
         return arg.anySet();
     }
 
-    public static < T > java.util.Collection< T > anyCollection() {
+    public static < T > Collection< T > anyCollection() {
         return arg.anyCollection();
     }
 
-    public static < K, V > java.util.Map< K, V > anyMap() {
+    public static < K, V > Map< K, V > anyMap() {
         return arg.anyMap();
     }
 
@@ -226,9 +231,9 @@ public final class Stunt {
     }
 
     private static < T > T strict(T instance, Mode policy, String verb) {
-        if (instance instanceof Class< ? > type) {
+        if (instance instanceof Class< ? >) {
             @SuppressWarnings("unchecked")
-            T handle = (T) strict(type, policy, verb);
+            T handle = (T) strict((Class< ? >) instance, policy, verb);
             return handle;
         }
         if (instance == null) {
@@ -258,8 +263,8 @@ public final class Stunt {
         if (instance == null) {
             throw new StuntException("Cannot declare null as " + mode.annotation());
         }
-        if (instance instanceof Class< ? > type) {
-            return (T) declare(type, mode); // a Class held in an Object-typed variable: the class form was meant
+        if (instance instanceof Class< ? >) {
+            return (T) declare((Class< ? >) instance, mode); // a Class in an Object-typed variable: the class form was meant
         }
         Scope.require().declareInstance(instance, mode, Sites.caller());
         return instance;
@@ -283,7 +288,6 @@ public final class Stunt {
         return map(Chain.Kind.WHEN, call, type);
     }
 
-    /** Maps a method by name, for private methods: {@code when(Greeter.class, "secret", arg.anyString())}. */
     /**
      * Maps a method of every instance of its class, given as an unbound method reference:
      * {@code when(Greeter::getGreeting)}. Only for method references to instance methods with a unique name; an
@@ -293,6 +297,10 @@ public final class Stunt {
         return mapUnbound(Chain.Kind.WHEN, call);
     }
 
+    /**
+     * Maps a method by name, for private methods: {@code when(Greeter.class, "secret", arg.anyString())}. The
+     * arguments are values or matchers, one per parameter; they also select the overload.
+     */
     public static Stubbing when(Class< ? > type, String methodName, Object... args) {
         return mapNamed(Chain.Kind.WHEN, type, methodName, args);
     }
@@ -304,6 +312,7 @@ public final class Stunt {
         return map(Chain.Kind.VERIFY, call, null);
     }
 
+    /** {@code verify(Greeter.class, g -> g.greet(arg.any()))}: see {@link #when(Class, CallOn)}. */
     public static < T > Stubbing verify(Class< T > type, CallOn< T > call) {
         return map(Chain.Kind.VERIFY, call, type);
     }
@@ -313,6 +322,7 @@ public final class Stunt {
         return mapUnbound(Chain.Kind.VERIFY, call);
     }
 
+    /** {@code verify(Greeter.class, "secret", arg.anyString())}: see {@link #when(Class, String, Object...)}. */
     public static Stubbing verify(Class< ? > type, String methodName, Object... args) {
         return mapNamed(Chain.Kind.VERIFY, type, methodName, args);
     }
@@ -340,6 +350,7 @@ public final class Stunt {
         return mapGroup(Chain.Kind.VERIFY, instance, methods);
     }
 
+    /** {@code verify(Entity.class, mtd.setters()).never()}: see {@link #when(Class, MethodMatcher)}. */
     public static Stubbing verify(Class< ? > type, MethodMatcher methods) {
         return mapGroup(Chain.Kind.VERIFY, type, methods);
     }
@@ -347,11 +358,12 @@ public final class Stunt {
     private static Stubbing mapGroup(Chain.Kind kind, Object target, MethodMatcher methods) {
         Scope scope = Scope.require();
         String site = Sites.caller();
-        String what = kindName(kind) + "(" + (target instanceof Class< ? > c ? c.getSimpleName() + ".class"
-            : Types.identity(target)) + ", mtd." + methods.describe() + ")";
+        Class< ? > type = target instanceof Class< ? > ? (Class< ? >) target : null;
+        String what = kindName(kind) + "(" + (type != null ? type.getSimpleName() + ".class" : Types.identity(target))
+            + ", mtd." + methods.describe() + ")";
         Declaration declaration;
         Object receiver;
-        if (target instanceof Class< ? > type) {
+        if (type != null) {
             declaration = scope.declarationRelatedTo(type);
             if (declaration == null) {
                 throw new UndeclaredClassException(what + ": " + type.getName() + " is not declared");
@@ -376,7 +388,7 @@ public final class Stunt {
         }
         int matched = 0;
         for (Method method : Descriptors.allMethods(declaration.implementation())) {
-            if (receiver != null && java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+            if (receiver != null && Modifier.isStatic(method.getModifiers())) {
                 continue;
             }
             if (methods.matches(method)) {
@@ -389,7 +401,6 @@ public final class Stunt {
         }
         return new Stubbing(scope.newGroupChain(kind, declaration, methods, receiver, site));
     }
-
 
     // ---------------------------------------------------------------- configuration and diagnostics
 
@@ -429,7 +440,7 @@ public final class Stunt {
         return map(kind, call, null); // the class comes from the reference; ambiguity between declared subclasses is checked there
     }
 
-    private static < T > Stubbing map(Chain.Kind kind, Serializable closure, Class< T > declaredType) {
+    private static Stubbing map(Chain.Kind kind, Serializable closure, Class< ? > declaredType) {
         Scope scope = Scope.require();
         String site = Sites.caller();
         List< ArgMatcher > stale = MatcherStack.drain();
@@ -443,8 +454,48 @@ public final class Stunt {
                 + " were registered before the closure ran; matchers belong inside the closure");
         }
         Class< ? > owner = target.owner(closure.getClass().getClassLoader());
+        List< Declaration > candidates = candidatesFor(kind, scope, target, owner, declaredType);
+        MappedCall call = target.methodReference() ? resolveReference(kind, target, owner, candidates.get(0))
+            : captureCall(kind, scope, closure, target, owner, candidates);
+
+        // a handle stands for every instance; a real object restricts the chain to itself
+        Object receiverFilter = call.receiver == null || scope.declarationForHandle(call.receiver) != null ? null
+            : call.receiver;
+        if (receiverFilter != null && !call.declaration.implementation().isInstance(receiverFilter)) {
+            throw new StuntException(kindName(kind) + ": the receiver " + Types.identity(receiverFilter)
+                + " is not an instance of the declared class " + call.declaration.implementation().getSimpleName());
+        }
+        if (Modifier.isStatic(call.method.getModifiers())) {
+            receiverFilter = null;
+        }
+        return new Stubbing(scope.newChain(kind, call.declaration, call.method, receiverFilter, call.matchers, site));
+    }
+
+    /** What a closure turned out to map: the method, its declaration, the receiver it was called on, the matchers. */
+    private static final class MappedCall {
+
+        final Declaration declaration;
+        final Method method;
+        final Object receiver;
+        final List< ArgMatcher > matchers;
+
+        MappedCall(Declaration declaration, Method method, Object receiver, List< ArgMatcher > matchers) {
+            this.declaration = declaration;
+            this.method = method;
+            this.receiver = receiver;
+            this.matchers = matchers;
+        }
+    }
+
+    /**
+     * The declarations the call in a closure may belong to, the most likely first. Which one it is depends on
+     * what the test wrote: the class it named, the receiver a reference is bound to, the class of a static
+     * method, or, for a lambda, only the receiver the closure will call (so every related declaration is a
+     * candidate until the closure ran).
+     */
+    private static List< Declaration > candidatesFor(Chain.Kind kind, Scope scope, LambdaInspector.Target target,
+                                                     Class< ? > owner, Class< ? > declaredType) {
         Declaration declaration;
-        List< Declaration > candidates;
         if (declaredType != null) {
             declaration = scope.declarationRelatedTo(declaredType);
             if (declaration == null) {
@@ -456,9 +507,9 @@ public final class Stunt {
                     + " closure calls " + owner.getSimpleName() + "." + target.methodName() + " instead of a method"
                     + " of " + declaredType.getSimpleName());
             }
-            candidates = List.of(declaration);
+            return Collections.singletonList(declaration);
         }
-        else if (target.boundReceiver() != null) {
+        if (target.boundReceiver() != null) {
             // x::m — the receiver decides, not the class that declares m (it may be a shared superclass)
             Object bound = target.boundReceiver();
             declaration = scope.declarationForHandle(bound);
@@ -468,9 +519,9 @@ public final class Stunt {
             if (declaration == null) {
                 throw undeclared(scope, bound.getClass(), owner, target.methodName());
             }
-            candidates = List.of(declaration);
+            return Collections.singletonList(declaration);
         }
-        else if (target.isStatic()) {
+        if (target.isStatic()) {
             declaration = scope.declarationForStaticIn(owner);
             if (declaration == null) {
                 declaration = scope.declarationRelatedTo(owner);
@@ -478,103 +529,98 @@ public final class Stunt {
             if (declaration == null) {
                 throw undeclared(scope, owner, owner, target.methodName());
             }
-            candidates = List.of(declaration);
+            return Collections.singletonList(declaration);
         }
-        else {
-            // a lambda or an unbound reference: the class named in the closure; the actual receiver is only known
-            // once the closure ran, so every related declaration is a candidate for the capture
-            candidates = scope.declarationsRelatedTo(owner);
-            if (candidates.isEmpty()) {
-                throw undeclared(scope, owner, owner, target.methodName());
+        List< Declaration > candidates = scope.declarationsRelatedTo(owner);
+        if (candidates.isEmpty()) {
+            throw undeclared(scope, owner, owner, target.methodName());
+        }
+        if (target.methodReference() && candidates.size() > 1
+            && !candidates.get(1).moreSpecificThan(candidates.get(0))
+            && !candidates.get(0).moreSpecificThan(candidates.get(1))) {
+            throw new StuntException(kindName(kind) + "(" + owner.getSimpleName() + "::" + target.methodName()
+                + "): ambiguous, " + describe(candidates) + " are declared; name one: " + kindName(kind) + "("
+                + candidates.get(0).declaredType().getSimpleName() + ".class, " + owner.getSimpleName() + "::"
+                + target.methodName() + ")");
+        }
+        return candidates;
+    }
+
+    /** A method reference is resolved without running it; every parameter matches any value. */
+    private static MappedCall resolveReference(Chain.Kind kind, LambdaInspector.Target target, Class< ? > owner,
+                                               Declaration declaration) {
+        Method method = Descriptors.find(declaration.implementation(), target.methodName(), target.descriptor());
+        if (method == null) {
+            throw new StuntException(kindName(kind) + ": " + owner.getSimpleName() + "::" + target.methodName()
+                + " is not a method of " + declaration.implementation().getSimpleName());
+        }
+        Object receiver = target.isStatic() ? null
+            : target.boundReceiver() != null ? target.boundReceiver() : declaration.handle();
+        List< ArgMatcher > matchers = new ArrayList<>();
+        for (Class< ? > parameter : method.getParameterTypes()) {
+            matchers.add(ArgMatcher.any(parameter));
+        }
+        return new MappedCall(declaration, method, receiver, matchers);
+    }
+
+    /**
+     * Runs a lambda in capture mode: the one call the inspector found is intercepted and recorded with its
+     * receiver, arguments and matchers; everything else in the closure runs normally.
+     */
+    private static MappedCall captureCall(Chain.Kind kind, Scope scope, Serializable closure,
+                                          LambdaInspector.Target target, Class< ? > owner,
+                                          List< Declaration > candidates) {
+        Scope.Capture capture = new Scope.Capture(candidates, target.methodName(), target.descriptor());
+        scope.beginCapture(capture);
+        try {
+            if (closure instanceof Call) {
+                ((Call) closure).call();
             }
-            declaration = candidates.get(0);
-            if (target.methodReference() && candidates.size() > 1 && !candidates.get(1).moreSpecificThan(declaration)
-                && !declaration.moreSpecificThan(candidates.get(1))) {
-                throw new StuntException(kindName(kind) + "(" + owner.getSimpleName() + "::" + target.methodName()
-                    + "): ambiguous, " + describe(candidates) + " are declared; name one: " + kindName(kind) + "("
-                    + candidates.get(0).declaredType().getSimpleName() + ".class, " + owner.getSimpleName() + "::"
-                    + target.methodName() + ")");
+            else {
+                @SuppressWarnings("unchecked")
+                CallOn< Object > on = (CallOn< Object >) closure;
+                on.call(candidates.get(0).handle());
             }
         }
-        Method method;
-        Object receiver;
-        List< ArgMatcher > matchers;
-        if (target.methodReference()) {
-            // a method reference: resolve without executing; every parameter matches any value
-            method = Descriptors.find(declaration.implementation(), target.methodName(), target.descriptor());
-            if (method == null) {
-                throw new StuntException(kindName(kind) + ": " + owner.getSimpleName() + "::" + target.methodName()
-                    + " is not a method of " + declaration.implementation().getSimpleName());
-            }
-            receiver = target.isStatic() ? null : target.boundReceiver() != null ? target.boundReceiver()
-                : declaration.handle();
-            matchers = new ArrayList<>();
-            for (Class< ? > p : method.getParameterTypes()) {
-                matchers.add(ArgMatcher.any(p));
-            }
+        catch (StuntException e) {
+            throw e;
         }
-        else {
-            Scope.Capture capture = new Scope.Capture(candidates, target.methodName(), target.descriptor());
-            scope.beginCapture(capture);
-            try {
-                if (closure instanceof Call c) {
-                    c.call();
-                }
-                else {
-                    @SuppressWarnings("unchecked")
-                    CallOn< Object > on = (CallOn< Object >) closure;
-                    on.call(declaration.handle());
-                }
-            }
-            catch (StuntException e) {
-                throw e;
-            }
-            catch (Throwable t) {
-                throw new StuntException(kindName(kind) + ": the closure threw " + t + " before the call "
-                    + owner.getSimpleName() + "." + target.methodName() + " was reached"
-                    + (t instanceof NullPointerException && !MatcherStack.isEmpty() ? ". A matcher that returns"
-                    + " null (any(), isNull(), notNull(), argThat(...), a captor of an object type) cannot stand"
-                    + " for a primitive parameter: use anyInt() and friends, intThat(...), any(int.class) or"
-                    + " arg.captor(int.class)" : ""), t);
-            }
-            finally {
-                scope.endCapture();
-                MatcherStack.clear();
-            }
-            if (!capture.done) {
-                Method called = Descriptors.find(owner, target.methodName(), target.descriptor());
-                if (called != null && Modifier.isNative(called.getModifiers())) {
-                    throw new StuntException(kindName(kind) + ": " + Descriptors.pretty(called) + " is a native"
-                        + " method; it has no bytecode Stunt could intercept. Wrap the call in a method of your"
-                        + " own and map that");
-                }
-                throw new StuntException(kindName(kind) + ": the call " + owner.getSimpleName() + "."
-                    + target.methodName() + " in the closure was not intercepted. The receiver is not covered by"
-                    + " a declaration (" + describe(candidates) + "): declare its class, or the object itself with "
-                    + kindName(kind) + "(obj) / stub(obj) / stubPartially(obj); or the method is inherited from"
-                    + " an undeclared JDK class");
-            }
-            declaration = capture.declaration;
-            method = Descriptors.find(declaration.implementation(), target.methodName(), target.descriptor());
-            if (method == null && capture.receiver != null) {
-                method = Descriptors.find(capture.receiver.getClass(), target.methodName(), target.descriptor());
-            }
-            if (method == null) {
-                throw new StuntException(kindName(kind) + ": cannot resolve " + owner.getSimpleName() + "."
-                    + target.methodName() + target.descriptor());
-            }
-            receiver = capture.receiver;
-            matchers = matchersFor(kind, method, capture.args, capture.matchers);
+        catch (Throwable t) {
+            throw new StuntException(kindName(kind) + ": the closure threw " + t + " before the call "
+                + owner.getSimpleName() + "." + target.methodName() + " was reached"
+                + (t instanceof NullPointerException && !MatcherStack.isEmpty() ? ". A matcher that returns"
+                + " null (any(), isNull(), notNull(), argThat(...), a captor of an object type) cannot stand"
+                + " for a primitive parameter: use anyInt() and friends, intThat(...), any(int.class) or"
+                + " arg.captor(int.class)" : ""), t);
         }
-        Object receiverFilter = receiver == null || scope.declarationForHandle(receiver) != null ? null : receiver;
-        if (receiverFilter != null && !declaration.implementation().isInstance(receiverFilter)) {
-            throw new StuntException(kindName(kind) + ": the receiver " + Types.identity(receiverFilter)
-                + " is not an instance of the declared class " + declaration.implementation().getSimpleName());
+        finally {
+            scope.endCapture();
+            MatcherStack.clear();
         }
-        if (Modifier.isStatic(method.getModifiers())) {
-            receiverFilter = null;
+        if (!capture.done) {
+            Method called = Descriptors.find(owner, target.methodName(), target.descriptor());
+            if (called != null && Modifier.isNative(called.getModifiers())) {
+                throw new StuntException(kindName(kind) + ": " + Descriptors.pretty(called) + " is a native"
+                    + " method; it has no bytecode Stunt could intercept. Wrap the call in a method of your"
+                    + " own and map that");
+            }
+            throw new StuntException(kindName(kind) + ": the call " + owner.getSimpleName() + "."
+                + target.methodName() + " in the closure was not intercepted. The receiver is not covered by"
+                + " a declaration (" + describe(candidates) + "): declare its class, or the object itself with "
+                + kindName(kind) + "(obj) / stub(obj) / stubPartially(obj); or the method is inherited from"
+                + " an undeclared JDK class");
         }
-        return new Stubbing(scope.newChain(kind, declaration, method, receiverFilter, matchers, site));
+        Declaration declaration = capture.declaration;
+        Method method = Descriptors.find(declaration.implementation(), target.methodName(), target.descriptor());
+        if (method == null && capture.receiver != null) {
+            method = Descriptors.find(capture.receiver.getClass(), target.methodName(), target.descriptor());
+        }
+        if (method == null) {
+            throw new StuntException(kindName(kind) + ": cannot resolve " + owner.getSimpleName() + "."
+                + target.methodName() + target.descriptor());
+        }
+        return new MappedCall(declaration, method, capture.receiver,
+            matchersFor(kind, method, capture.args, capture.matchers));
     }
 
     private static Stubbing mapNamed(Chain.Kind kind, Class< ? > type, String methodName, Object[] args) {

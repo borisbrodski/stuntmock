@@ -124,4 +124,123 @@ class ThenDoTest {
         StuntException e = assertThrows(StuntException.class, () -> Tools.doubled(1));
         assertTrue(e.getMessage().contains("cannot be returned from a method returning int"), e.getMessage());
     }
+
+    // ---------------------------------------------------------------- every closure shape
+
+    /** Fake with methods of three and four parameters. */
+    static class Calculator {
+
+        int sum3(int a, int b, int c) {
+            return a + b + c;
+        }
+
+        int sum4(int a, int b, int c, int d) {
+            return a + b + c + d;
+        }
+
+        void note(String text) {
+            throw new IllegalStateException("real");
+        }
+
+        void note3(String a, String b, String c) {
+            throw new IllegalStateException("real");
+        }
+
+        void note4(String a, String b, String c, String d) {
+            throw new IllegalStateException("real");
+        }
+
+        int[] scale(int[] values, int factor) {
+            return values;
+        }
+    }
+
+    @Test
+    void threeAndFourParameterValueClosures() {
+        Calculator calculator = stubPartially(new Calculator());
+        when(() -> calculator.sum3(anyInt(), anyInt(), anyInt())).thenDo((Integer a, Integer b, Integer c) -> a * b * c);
+        when(() -> calculator.sum4(anyInt(), anyInt(), anyInt(), anyInt()))
+            .thenDo((Integer a, Integer b, Integer c, Integer d) -> a * b * c * d);
+        assertEquals(24, calculator.sum3(2, 3, 4));
+        assertEquals(120, calculator.sum4(2, 3, 4, 5));
+    }
+
+    @Test
+    void oneThreeAndFourParameterVoidClosures() {
+        Calculator calculator = stubPartially(new Calculator());
+        java.util.List< String > seen = new java.util.ArrayList<>();
+        when(() -> calculator.note(any())).thenDo((String text) -> {
+            seen.add(text);
+        });
+        when(() -> calculator.note3(any(), any(), any())).thenDo((String a, String b, String c) -> {
+            seen.add(a + b + c);
+        });
+        when(() -> calculator.note4(any(), any(), any(), any())).thenDo((String a, String b, String c, String d) -> {
+            seen.add(a + b + c + d);
+        });
+        calculator.note("1");
+        calculator.note3("a", "b", "c");
+        calculator.note4("w", "x", "y", "z");
+        assertEquals(java.util.Arrays.asList("1", "abc", "wxyz"), seen);
+    }
+
+    /** Array and primitive-array parameters are declared as they are; only primitives are boxed. */
+    @Test
+    void arrayParameters() {
+        Calculator calculator = stubPartially(new Calculator());
+        String described = when(() -> calculator.scale(any(), anyInt())).thenDo((int[] values, Integer factor) -> {
+            int[] scaled = new int[values.length];
+            for (int i = 0; i < values.length; i++) {
+                scaled[i] = values[i] * factor;
+            }
+            return scaled;
+        }).toString();
+        assertArrayEquals(new int[] {2, 4}, calculator.scale(new int[] {1, 2}, 2));
+        assertTrue(described.contains("thenDo((int[], Integer) -> ...)"), described);
+    }
+
+    /** {@code (Invocation inv)} on a void closure, and everything an Invocation exposes. */
+    @Test
+    void invocationExposesReceiverMethodAndArguments() {
+        Calculator calculator = stubPartially(new Calculator());
+        java.util.List< Object > seen = new java.util.ArrayList<>();
+        when(() -> calculator.note(any())).thenDo((Invocation inv) -> {
+            seen.add(inv.receiver());
+            seen.add(inv.method().getName());
+            seen.add(inv.args().length);
+            seen.add(inv.arg(0));
+            seen.add(inv.toString());
+        });
+        calculator.note("text");
+        assertSame(calculator, seen.get(0));
+        assertEquals("note", seen.get(1));
+        assertEquals(1, seen.get(2));
+        assertEquals("text", seen.get(3));
+        assertTrue(seen.get(4).toString().startsWith("Calculator.note(String) on Calculator@"), seen.get(4).toString());
+    }
+
+    @Test
+    void invocationOfAStaticMethodHasNoReceiver() {
+        when(() -> Tools.version()).thenDo((Invocation inv) -> inv.receiver() + "/" + inv);
+        assertEquals("null/Tools.version() on static", Tools.version());
+    }
+
+    /** What the original throws comes out of {@code callOriginal()} as it is, not wrapped by reflection. */
+    @Test
+    void callOriginalRethrowsWhatTheOriginalThrew() {
+        Calculator calculator = stubPartially(new Calculator());
+        when(() -> calculator.note(any())).thenDo((Invocation inv) -> inv.callOriginal());
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> calculator.note("x"));
+        assertEquals("real", e.getMessage());
+    }
+
+    @Test
+    void callOriginalOnAnInstanceMockHasNoOriginal() {
+        org.openbrod.stuntmock.fakes.PriceService prices = stubProxy(org.openbrod.stuntmock.fakes.PriceService.class);
+        when(() -> prices.rateFor(any())).thenDo((Invocation inv) -> inv.callOriginal());
+        StuntException e = assertThrows(StuntException.class, () -> prices.rateFor("DE"));
+        assertEquals("PriceService.rateFor: an instance mock has no original code to call", e.getMessage());
+        when(() -> prices.currency()).thenDo((Invocation inv) -> inv.callOriginal());
+        assertThrows(StuntException.class, prices::currency, "a default method of the interface has none either");
+    }
 }

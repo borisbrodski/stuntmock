@@ -3,7 +3,11 @@ package org.openbrod.stuntmock.internal;
 import java.io.Serializable;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.SerializedLambda;
+import java.lang.reflect.Array;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.openbrod.stuntmock.StuntException;
 import net.bytebuddy.dynamic.ClassFileLocator;
@@ -25,9 +29,49 @@ public final class LambdaInspector {
     }
 
     /** The call a closure targets. */
-    public record Target(String ownerName, String methodName, String descriptor, boolean isStatic,
-                         Object boundReceiver, boolean methodReference) {
+    public static final class Target {
 
+        private final String ownerName;
+        private final String methodName;
+        private final String descriptor;
+        private final boolean isStatic;
+        private final Object boundReceiver;
+        private final boolean methodReference;
+
+        Target(String ownerName, String methodName, String descriptor, boolean isStatic, Object boundReceiver,
+               boolean methodReference) {
+            this.ownerName = ownerName;
+            this.methodName = methodName;
+            this.descriptor = descriptor;
+            this.isStatic = isStatic;
+            this.boundReceiver = boundReceiver;
+            this.methodReference = methodReference;
+        }
+
+        public String methodName() {
+            return methodName;
+        }
+
+        /** The JVM descriptor of the called method. */
+        public String descriptor() {
+            return descriptor;
+        }
+
+        public boolean isStatic() {
+            return isStatic;
+        }
+
+        /** The receiver of a bound method reference ({@code x::m}), else {@code null}. */
+        public Object boundReceiver() {
+            return boundReceiver;
+        }
+
+        /** True for a method reference, false for a lambda expression. */
+        public boolean methodReference() {
+            return methodReference;
+        }
+
+        /** The class named at the call site: the static type of the receiver, or the class of a static method. */
         public Class< ? > owner(ClassLoader loader) {
             try {
                 return Class.forName(ownerName.replace('/', '.'), false, loader);
@@ -43,8 +87,8 @@ public final class LambdaInspector {
             Method writeReplace = lambda.getClass().getDeclaredMethod("writeReplace");
             writeReplace.setAccessible(true);
             Object replaced = writeReplace.invoke(lambda);
-            if (replaced instanceof SerializedLambda s) {
-                return s;
+            if (replaced instanceof SerializedLambda) {
+                return (SerializedLambda) replaced;
             }
         }
         catch (ReflectiveOperationException | RuntimeException e) {
@@ -92,7 +136,7 @@ public final class LambdaInspector {
     public static Class< ? >[] parameterTypes(Serializable closure) {
         SerializedLambda lambda = serialize(closure);
         Type[] signature = Type.getArgumentTypes(lambda.getImplMethodSignature());
-        java.util.List< Type > params = new java.util.ArrayList<>();
+        List< Type > params = new ArrayList<>();
         if (isSyntheticLambda(lambda)) {
             // captured variables precede the declared parameters; a captured 'this' is the receiver of an
             // instance lambda body and is not part of the signature
@@ -107,7 +151,7 @@ public final class LambdaInspector {
             if (!isStatic && lambda.getCapturedArgCount() == 0) {
                 params.add(Type.getObjectType(lambda.getImplClass())); // unbound reference: receiver first
             }
-            params.addAll(java.util.Arrays.asList(signature));
+            params.addAll(Arrays.asList(signature));
         }
         ClassLoader loader = closure.getClass().getClassLoader();
         Class< ? >[] result = new Class< ? >[params.size()];
@@ -129,8 +173,7 @@ public final class LambdaInspector {
             case Type.FLOAT: return float.class;
             case Type.DOUBLE: return double.class;
             case Type.ARRAY:
-                return java.lang.reflect.Array.newInstance(load(type.getElementType(), loader), new int[type.getDimensions()])
-                    .getClass();
+                return Array.newInstance(load(type.getElementType(), loader), new int[type.getDimensions()]).getClass();
             default:
                 try {
                     return Class.forName(type.getClassName(), false, loader);

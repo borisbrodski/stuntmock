@@ -72,7 +72,7 @@ tasks.test {
     }
     // Guard against silently losing tests (a refactoring that drops a block): the suite must not shrink.
     // Raise the number when tests are added; lower it only in a commit that deliberately removes tests.
-    val expectedMinTests = 322
+    val expectedMinTests = 368
     var executed = 0L
     addTestListener(object : TestListener {
         override fun beforeSuite(suite: TestDescriptor) = Unit

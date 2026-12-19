@@ -115,4 +115,14 @@ class DeclarationTest {
         // the recorded failure is rethrown at the end of the test; clear it here to keep this test green
         TestSupport.clearRecordedFailures();
     }
+
+    /** One policy per element: the class does not open, and the message names the field. */
+    @Test
+    void twoPoliciesOnOneFieldAreRejected() {
+        Throwable failure = Launch.firstFailure(org.openbrod.stuntmock.unit.fixtures.ConflictingAnnotationsFixture.class);
+        assertNotNull(failure);
+        assertTrue(failure.getMessage().startsWith("Exactly one of @Stub, @StubPartially, @Audit is allowed on"),
+            failure.getMessage());
+        assertTrue(failure.getMessage().contains("ConflictingAnnotationsFixture.greeter"), failure.getMessage());
+    }
 }

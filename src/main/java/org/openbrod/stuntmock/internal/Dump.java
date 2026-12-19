@@ -103,15 +103,15 @@ public final class Dump {
         CallTrace.Entry run = null;
         int runLength = 0;
         for (CallTrace.Entry e : scope.trace().entries()) {
-            if (filter != null && !e.declaration().relatesTo(filter)) {
+            if (filter != null && !e.declaration.relatesTo(filter)) {
                 continue;
             }
-            boolean ownChain = e.chained() && !isCollapsed(e.group(), filter, focusGroup);
-            if (isCollapsed(e.declaration().group(), filter, focusGroup) && !ownChain) {
+            boolean ownChain = e.chained && !isCollapsed(e.group, filter, focusGroup);
+            if (isCollapsed(e.declaration.group(), filter, focusGroup) && !ownChain) {
                 continue;
             }
             any = true;
-            if (run != null && run.call().equals(e.call()) && run.outcome().equals(e.outcome())) {
+            if (run != null && run.call.equals(e.call) && run.outcome.equals(e.outcome)) {
                 runLength++;
                 continue;
             }
@@ -142,10 +142,10 @@ public final class Dump {
         if (run == null) {
             return;
         }
-        sb.append("    ").append(run.number()).append(". ").append(run.call()).append(" -> ").append(run.outcome());
+        sb.append("    ").append(run.number).append(". ").append(run.call).append(" -> ").append(run.outcome);
         if (length > 1) {
-            sb.append("   (x").append(length).append(", calls ").append(run.number()).append('-')
-                .append(run.number() + length - 1).append(')');
+            sb.append("   (x").append(length).append(", calls ").append(run.number).append('-')
+                .append(run.number + length - 1).append(')');
         }
         sb.append('\n');
     }

@@ -104,10 +104,6 @@ public final class Engine {
         }
     }
 
-    public static synchronized boolean isInstrumented(Class< ? > type) {
-        return INSTRUMENTED.contains(type);
-    }
-
     // ---------------------------------------------------------------- the transformer
 
     /**

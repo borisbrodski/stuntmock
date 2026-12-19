@@ -18,17 +18,22 @@ public final class Declaration {
     private final boolean proxy;
     private final boolean instance;
     private final String declaredAt;
-    private final Scope scope;
     private final Set< String > hierarchyNames;
     private final String group;
 
-    Declaration(Class< ? > declaredType, Class< ? > implementation, Mode mode, Object handle,
-                boolean proxy, String declaredAt, Scope scope, String group) {
-        this(declaredType, implementation, mode, handle, proxy, false, declaredAt, scope, group);
+    /** A declaration of a type: every instance of {@code implementation}, or the proxy {@code handle} alone. */
+    static Declaration ofType(Class< ? > declaredType, Class< ? > implementation, Mode mode, Object handle,
+                              boolean proxy, String declaredAt, String group) {
+        return new Declaration(declaredType, implementation, mode, handle, proxy, false, declaredAt, group);
     }
 
-    Declaration(Class< ? > declaredType, Class< ? > implementation, Mode mode, Object handle,
-                boolean proxy, boolean instance, String declaredAt, Scope scope, String group) {
+    /** A declaration of one real object. */
+    static Declaration ofInstance(Object object, Mode mode, String declaredAt, String group) {
+        return new Declaration(object.getClass(), object.getClass(), mode, object, false, true, declaredAt, group);
+    }
+
+    private Declaration(Class< ? > declaredType, Class< ? > implementation, Mode mode, Object handle,
+                        boolean proxy, boolean instance, String declaredAt, String group) {
         this.group = group;
         this.declaredType = declaredType;
         this.implementation = implementation;
@@ -37,7 +42,6 @@ public final class Declaration {
         this.proxy = proxy;
         this.instance = instance;
         this.declaredAt = declaredAt;
-        this.scope = scope;
         this.hierarchyNames = new LinkedHashSet<>();
         for (Class< ? > c : Hierarchy.of(implementation)) {
             hierarchyNames.add(c.getName());
@@ -82,10 +86,6 @@ public final class Declaration {
         return declaredAt;
     }
 
-    public Scope scope() {
-        return scope;
-    }
-
     /** The infrastructure label this declaration was made under ({@code StuntSettings.infrastructure}), or {@code null}. */
     public String group() {
         return group;
@@ -111,10 +111,6 @@ public final class Declaration {
     }
 
     /**
-     * True if this declaration is at least as specific as {@code other}: a subclass wins over its superclass,
-     * and a declaration of one object wins over the declaration of its class.
-     */
-    /**
      * Whether a chain declared on this declaration applies to a call dispatched under {@code called}: the same
      * declaration, or an instance declaration of an object this (type-level) declaration covers. A class-level
      * {@code when} therefore keeps applying to an object that was later given its own mode with
@@ -124,6 +120,10 @@ public final class Declaration {
         return called == this || (!instance && called.instance && covers(called.handle));
     }
 
+    /**
+     * True if this declaration is at least as specific as {@code other}: a subclass wins over its superclass,
+     * and a declaration of one object wins over the declaration of its class.
+     */
     public boolean moreSpecificThan(Declaration other) {
         return other.implementation.isAssignableFrom(implementation) && (instance || !other.instance);
     }

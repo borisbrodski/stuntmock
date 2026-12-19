@@ -89,4 +89,24 @@ class CallSiteTest implements WithStunt {
             StuntSettings.callSiteDepth(2);
         }
     }
+
+    /** A helper class ignored by name: its frames are skipped, like those of a delegating interface. */
+    static final class MappingHelper {
+
+        private MappingHelper() {
+        }
+
+        static void map() {
+            org.openbrod.stuntmock.Stunt.when(() -> Tools.version()).thenReturn("from the ignored helper");
+        }
+    }
+
+    @Test
+    void callSitesCanBeIgnoredByClassNameOrPackagePrefix() {
+        StuntSettings.ignoreCallSites(HERE + "$MappingHelper");
+        MappingHelper.map();
+        String dump = Stunt.dump();
+        assertFalse(dump.contains("MappingHelper.map("), dump);
+        assertTrue(dump.contains("declared at " + HERE + ".callSitesCanBeIgnoredByClassNameOrPackagePrefix("), dump);
+    }
 }

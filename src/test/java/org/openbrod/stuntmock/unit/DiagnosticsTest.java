@@ -206,4 +206,24 @@ class DiagnosticsTest {
         String described = when(() -> Sink.render(throwing, recursive)).toString();
         assertTrue(described.matches("(?s)when\\(Sink\\.render\\(@[0-9a-f]+, @[0-9a-f]+\\)\\).*"), described);
     }
+
+    @Test
+    void dumpOutsideAnyScopeSaysSo() throws InterruptedException {
+        String[] dumped = new String[1];
+        Thread other = new Thread(() -> dumped[0] = dump(), "stunt-no-scope");
+        other.start();
+        other.join();
+        assertEquals("Stunt: no scope open on thread stunt-no-scope\n", dumped[0]);
+    }
+
+    @Test
+    void sequencesDescribeTheirValuesOrTheirLaziness() {
+        String collection = when(() -> Tools.doubled(1)).thenReturns(List.of(1, 2)).toString();
+        assertTrue(collection.contains("thenReturns([1, 2])"), collection);
+        Iterable< Integer > lazy = () -> List.of(3).iterator();
+        String iterable = when(() -> Tools.doubled(2)).thenReturns(lazy).toString();
+        assertTrue(iterable.contains("thenReturns(lazy iterable)"), iterable);
+        String thrown = when(() -> Tools.doubled(3)).thenThrow(new IllegalStateException()).toString();
+        assertTrue(thrown.contains("thenThrow(IllegalStateException)"), thrown);
+    }
 }

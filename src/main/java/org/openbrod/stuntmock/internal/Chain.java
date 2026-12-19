@@ -1,12 +1,15 @@
 package org.openbrod.stuntmock.internal;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
+import org.openbrod.stuntmock.MethodMatcher;
 import org.openbrod.stuntmock.StuntException;
 
 /**
@@ -29,8 +32,9 @@ public final class Chain {
     private final Method method;
     private final String descriptor;
     /** The method group, or {@code null} for a single-method chain. */
-    private final org.openbrod.stuntmock.MethodMatcher methodMatcher;
-    private final java.util.Map< String, Method > resolved = new java.util.HashMap<>();
+    private final MethodMatcher methodMatcher;
+    /** The methods a group chain resolved calls to, by name and descriptor; {@code null} values for unknown ones. */
+    private final Map< String, Method > resolved = new HashMap<>();
     /** Only calls on this exact receiver match; {@code null} means every instance (or a static method). */
     private final Object receiver;
     private final List< ArgMatcher > matchers;
@@ -47,13 +51,12 @@ public final class Chain {
     }
 
     /** A group chain: every method the matcher selects, any arguments. */
-    Chain(Kind kind, Declaration declaration, org.openbrod.stuntmock.MethodMatcher methodMatcher,
-          Object receiver, String declaredAt, boolean classLevel, String group) {
+    Chain(Kind kind, Declaration declaration, MethodMatcher methodMatcher, Object receiver, String declaredAt,
+          boolean classLevel, String group) {
         this(kind, declaration, null, methodMatcher, receiver, null, declaredAt, classLevel, group);
     }
 
-    private Chain(Kind kind, Declaration declaration, Method method,
-                  org.openbrod.stuntmock.MethodMatcher methodMatcher, Object receiver,
+    private Chain(Kind kind, Declaration declaration, Method method, MethodMatcher methodMatcher, Object receiver,
                   List< ArgMatcher > matchers, String declaredAt, boolean classLevel, String group) {
         this.group = group;
         this.kind = kind;
@@ -102,9 +105,9 @@ public final class Chain {
             if (last.answer == Answer.DEFAULT && last.explicit && lastWasCount) {
                 // the count came first, on a step that has no terminal yet: the terminal completes that step,
                 // so anyTimes().thenCallOriginal() reads the same as thenCallOriginal().anyTimes()
-                if (answer instanceof Answer.Sequence sequence && last.max != sequence.size() && last.max >= 0) {
-                    throw new StuntException(describeShort() + ": thenReturns(...) with " + sequence.size()
-                        + " values cannot be combined with the count given before it");
+                if (answer instanceof Answer.Sequence && last.max != ((Answer.Sequence) answer).size() && last.max >= 0) {
+                    throw new StuntException(describeShort() + ": thenReturns(...) with "
+                        + ((Answer.Sequence) answer).size() + " values cannot be combined with the count given before it");
                 }
                 steps.set(steps.size() - 1, last.withAnswer(answer));
                 lastWasCount = false;
@@ -115,8 +118,8 @@ public final class Chain {
                     + " because step " + steps.size() + " has no upper bound (minTimes)");
             }
         }
-        if (answer instanceof Answer.Sequence sequence) {
-            int size = sequence.size();
+        if (answer instanceof Answer.Sequence) {
+            int size = ((Answer.Sequence) answer).size();
             if (size < 0) {
                 if (kind == Kind.VERIFY) {
                     throw new StuntException(describeShort() + ": thenReturns(...) in verify(...) needs a"
@@ -149,9 +152,9 @@ public final class Chain {
             steps.add(new Step(Answer.DEFAULT, -1, -1, false));
         }
         Step last = steps.get(steps.size() - 1);
-        if (last.answer instanceof Answer.Sequence sequence && max >= 0 && max != sequence.size()) {
-            throw new StuntException(describeShort() + ": thenReturns(...) with " + sequence.size()
-                + " values cannot be combined with " + modifier);
+        if (last.answer instanceof Answer.Sequence && max >= 0 && max != ((Answer.Sequence) last.answer).size()) {
+            throw new StuntException(describeShort() + ": thenReturns(...) with "
+                + ((Answer.Sequence) last.answer).size() + " values cannot be combined with " + modifier);
         }
         if (last.explicit && !(last.answer instanceof Answer.Sequence)) {
             throw new StuntException(describeShort() + ": " + modifier + " follows a count already given for step "
@@ -287,10 +290,6 @@ public final class Chain {
         return result;
     }
 
-    List< Step > steps() {
-        return steps;
-    }
-
     boolean classLevel() {
         return classLevel;
     }
@@ -310,7 +309,7 @@ public final class Chain {
         if (receiver != null) {
             sb.append(Types.identity(receiver)).append('.');
         }
-        else if (java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+        else if (Modifier.isStatic(method.getModifiers())) {
             sb.append(method.getDeclaringClass().getSimpleName()).append('.');
         }
         else {
@@ -371,9 +370,9 @@ public final class Chain {
         }
 
         boolean exhausted() {
-            if (answer instanceof Answer.Sequence sequence) {
+            if (answer instanceof Answer.Sequence) {
                 if (iterator == null) {
-                    iterator = sequence.values().iterator();
+                    iterator = ((Answer.Sequence) answer).values().iterator();
                 }
                 return !iterator.hasNext() || count >= max;
             }
@@ -400,10 +399,5 @@ public final class Chain {
             }
             return answer.describe() + " [" + progress + "]";
         }
-    }
-
-    /** Length of a {@code thenReturns} sequence, if it can be known in advance. */
-    static int sizeOf(Iterable< ? > values) {
-        return values instanceof Collection< ? > c ? c.size() : -1;
     }
 }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.openbrod.stuntmock.fakes.Greeter;
 import org.openbrod.stuntmock.MissingCallError;
 import org.openbrod.stuntmock.Stub;
 import org.openbrod.stuntmock.StubPartially;
@@ -240,5 +241,64 @@ class ResolverTest {
         finally {
             StuntSettings.removeTypeResolver(resolver);
         }
+    }
+
+    // ---------------------------------------------------------------- a resolver that breaks its contract
+
+    @Test
+    void implementationOfMustNotReturnNull() {
+        withResolver(new TypeResolver() {
+            @Override
+            public Object instanceOf(Class< ? > type) {
+                return type == Service.class ? new Service() : null;
+            }
+
+            @Override
+            public Class< ? > implementationOf(Class< ? > type, Object instance) {
+                return null;
+            }
+        }, () -> {
+            StuntException e = assertThrows(StuntException.class, () -> stub(Service.class));
+            assertTrue(e.getMessage().endsWith("returned an instance for org.openbrod.stuntmock.fakes.Service but no"
+                + " implementation class"), e.getMessage());
+        });
+    }
+
+    @Test
+    void theInstanceMustBeOfTheDeclaredType() {
+        withResolver(type -> type == Service.class ? new RepositoryImpl() : null, () -> {
+            StuntException e = assertThrows(StuntException.class, () -> stub(Service.class));
+            assertTrue(e.getMessage().endsWith("returned org.openbrod.stuntmock.fakes.RepositoryImpl for"
+                + " org.openbrod.stuntmock.fakes.Service, which is not a Service"), e.getMessage());
+        });
+    }
+
+    @Test
+    void theImplementationMustBeAConcreteClass() {
+        Greeter instance = new Greeter();
+        withResolver(new TypeResolver() {
+            @Override
+            public Object instanceOf(Class< ? > type) {
+                return type == org.openbrod.stuntmock.fakes.Greeting.class ? instance : null;
+            }
+
+            @Override
+            public Class< ? > implementationOf(Class< ? > type, Object located) {
+                return org.openbrod.stuntmock.fakes.AbstractGreeter.class;
+            }
+        }, () -> {
+            StuntException e = assertThrows(StuntException.class, () -> stub(org.openbrod.stuntmock.fakes.Greeting.class));
+            assertTrue(e.getMessage().contains("AbstractGreeter for org.openbrod.stuntmock.fakes.Greeting"), e.getMessage());
+        });
+    }
+
+    /** The interface resolves to a class that is already declared with the other policy: one class, one policy. */
+    @Test
+    void resolvingToAClassDeclaredWithAnotherPolicyIsRejected() {
+        stub(RepositoryImpl.class);
+        StuntException e = assertThrows(StuntException.class, () -> stubPartially(Repository.class));
+        assertTrue(e.getMessage().startsWith("org.openbrod.stuntmock.fakes.Repository resolves to"
+            + " org.openbrod.stuntmock.fakes.RepositoryImpl, which is already declared as @Stub (at "), e.getMessage());
+        assertSame(stub(RepositoryImpl.class), stub(Repository.class), "same policy: the same declaration");
     }
 }

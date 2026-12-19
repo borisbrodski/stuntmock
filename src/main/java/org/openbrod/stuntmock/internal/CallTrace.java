@@ -19,11 +19,28 @@ class CallTrace {
         }
     };
 
-    /**
-     * {@code chained} tells whether a chain answered the call; {@code group} is then that chain's infrastructure
-     * label, or {@code null} for a test's own chain.
-     */
-    record Entry(int number, Declaration declaration, String call, String outcome, boolean chained, String group) {
+    /** One traced call. */
+    static final class Entry {
+
+        /** The position of the call among all calls of the scope, counted from 1. */
+        final int number;
+        final Declaration declaration;
+        /** The call as text: receiver, method and arguments. */
+        final String call;
+        final String outcome;
+        /** Whether a chain answered the call. */
+        final boolean chained;
+        /** The infrastructure label of the chain that answered, or {@code null} for a test's own chain or none. */
+        final String group;
+
+        Entry(int number, Declaration declaration, String call, String outcome, boolean chained, String group) {
+            this.number = number;
+            this.declaration = declaration;
+            this.call = call;
+            this.outcome = outcome;
+            this.chained = chained;
+            this.group = group;
+        }
     }
 
     private final List< Entry > entries = new ArrayList<>();

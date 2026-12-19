@@ -3,12 +3,21 @@ package org.openbrod.stuntmock.unit;
 import static org.openbrod.stuntmock.unit.OtherLibrary.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.openbrod.stuntmock.WithStunt;
 import org.openbrod.stuntmock.StubPartially;
+import org.openbrod.stuntmock.Stunt;
 import org.openbrod.stuntmock.StuntExtension;
 import org.openbrod.stuntmock.StuntSettings;
 import org.openbrod.stuntmock.fakes.Greeter;
@@ -62,5 +71,32 @@ class DelegatorTest implements WithStunt {
         when(() -> greeter.greet("x")).thenReturn("y");
         String dump = dump();
         assertEquals(true, dump.contains("DelegatorTest.callSiteIsTheTestLine(DelegatorTest.java:"), dump);
+    }
+
+    // ---------------------------------------------------------------- the delegator is complete
+
+    private static Set< String > signatures(Class< ? > type, Predicate< Method > which) {
+        Set< String > result = new TreeSet<>();
+        for (Method method : type.getDeclaredMethods()) {
+            if (which.test(method) && !method.isSynthetic()) {
+                result.add(method.getGenericReturnType().getTypeName() + " " + method.getName()
+                    + Arrays.toString(method.getGenericParameterTypes()));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@link WithStunt} offers exactly the public static methods of {@link Stunt}, with the same signatures, and
+     * the same two namespace objects. A method added to one and forgotten in the other fails here.
+     */
+    @Test
+    void withStuntMirrorsEveryPublicMethodOfStunt() {
+        Set< String > statics = signatures(Stunt.class,
+            m -> Modifier.isStatic(m.getModifiers()) && Modifier.isPublic(m.getModifiers()));
+        Set< String > defaults = signatures(WithStunt.class, Method::isDefault);
+        assertEquals(statics, defaults);
+        assertSame(Stunt.arg, WithStunt.arg);
+        assertSame(Stunt.mtd, WithStunt.mtd);
     }
 }

@@ -1,5 +1,10 @@
 package org.openbrod.stuntmock;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * The whole Stunt test API as default methods, so that a test class gets it by implementing this interface,
  * with no static import:
@@ -363,19 +368,19 @@ public interface WithStunt {
         return Stunt.anyString();
     }
 
-    default < T > java.util.List< T > anyList() {
+    default < T > List< T > anyList() {
         return Stunt.anyList();
     }
 
-    default < T > java.util.Set< T > anySet() {
+    default < T > Set< T > anySet() {
         return Stunt.anySet();
     }
 
-    default < T > java.util.Collection< T > anyCollection() {
+    default < T > Collection< T > anyCollection() {
         return Stunt.anyCollection();
     }
 
-    default < K, V > java.util.Map< K, V > anyMap() {
+    default < K, V > Map< K, V > anyMap() {
         return Stunt.anyMap();
     }
 

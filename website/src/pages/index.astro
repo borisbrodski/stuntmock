@@ -81,9 +81,9 @@ const GH = 'https://github.com/borisbrodski/stuntmock';
     <div class="container hero-grid">
       <div class="hero-copy">
         <div class="badges">
-          <span class="badge"><span class="dot"></span> v{V} · JUnit 5</span>
+          <span class="badge"><span class="dot"></span> v{V} · JUnit 5 and 6</span>
           <span class="badge">Apache 2.0</span>
-          <span class="badge warm">Java 17+</span>
+          <span class="badge warm">Java 11+</span>
         </div>
         <h1>Mock the code<br /><span class="brand-text">you can't inject into.</span></h1>
         <p class="hero-sub">
@@ -210,7 +210,7 @@ const GH = 'https://github.com/borisbrodski/stuntmock';
             <tr><td>Failures name declaration and call sites, with a state dump</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
             <tr><td>Frozen clock built in</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
             <tr><td>Runs without an agent</td><td class="y">✓ except inline</td><td class="n">—</td><td class="n">—</td></tr>
-            <tr><td>Current JDKs</td><td class="y">✓ 8+</td><td class="n">lags</td><td class="y">✓ 17+</td></tr>
+            <tr><td>Current JDKs</td><td class="y">✓ 8+</td><td class="n">lags</td><td class="y">✓ 11+</td></tr>
             <tr><td>Mature, large community</td><td class="y">✓</td><td class="n">—</td><td class="n">new</td></tr>
           </tbody>
         </table>
@@ -235,7 +235,7 @@ const GH = 'https://github.com/borisbrodski/stuntmock';
     <div class="container">
       <div class="kicker">Quick start</div>
       <h2>One dependency. One extension.</h2>
-      <p class="lead">Requires Java 17+ and JUnit 5. Stunt attaches its agent itself, the same way Mockito
+      <p class="lead">Requires Java 11+ and JUnit 5 or 6. Stunt attaches its agent itself, the same way Mockito
         does; on JDK 21+ add <code>-XX:+EnableDynamicAgentLoading</code> to the test JVM to silence the warning.</p>
       <div class="grid2">
         <div class="codebox" data-deptabs>

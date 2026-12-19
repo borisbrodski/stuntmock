@@ -175,4 +175,16 @@ class VerifyTest {
         assertEquals(0, counter.next());
         assertEquals(0, counter.next());
     }
+
+    /** The missing-call message of an open-ended count. */
+    @Test
+    void tooFewCallsOfAMinimumAreReportedAsAtLeast() {
+        verify(() -> Tools.doubled(arg.anyInt())).thenReturn(0).minTimes(2);
+        Tools.doubled(1);
+        MissingCallError e = assertThrows(MissingCallError.class, () -> Scope.testScope().verifyAll());
+        assertTrue(e.getMessage().startsWith("Missing calls in "), e.getMessage());
+        assertTrue(e.getMessage().contains("verify(Tools.doubled(any(int))): expected at least 2 calls to"
+            + " thenReturn(0), got 1"), e.getMessage());
+        Tools.doubled(1);
+    }
 }

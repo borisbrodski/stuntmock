@@ -2,8 +2,10 @@ package org.openbrod.stuntmock.internal;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 import org.openbrod.stuntmock.Invocation;
+import org.openbrod.stuntmock.StuntException;
 
 /** The {@link Invocation} handed to closures. Internal. */
 public final class InvocationImpl implements Invocation {
@@ -45,9 +47,15 @@ public final class InvocationImpl implements Invocation {
 
     @Override
     public Object callOriginal() throws Throwable {
-        if (java.lang.reflect.Modifier.isAbstract(method.getModifiers())) {
-            throw new org.openbrod.stuntmock.StuntException(
-                Descriptors.pretty(method) + " is abstract; there is no original implementation to call");
+        Class< ? > proxied = receiver == null ? null : Handles.proxiedType(receiver.getClass());
+        if (proxied != null) {
+            // every method of a proxy leads back to the dispatcher: calling it would answer with this closure again
+            throw new StuntException(proxied.getSimpleName() + "." + method.getName() + ": an instance mock has no"
+                + " original code to call");
+        }
+        if (Modifier.isAbstract(method.getModifiers())) {
+            throw new StuntException(Descriptors.pretty(method) + " is abstract; there is no original"
+                + " implementation to call");
         }
         method.setAccessible(true);
         scope.bypassNext(receiver, method.getName(), descriptor);

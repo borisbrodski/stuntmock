@@ -73,7 +73,8 @@ All matchers carry the `arg.` prefix; `any()` and `eq()` also exist unprefixed.
 | `withCapture()` | `arg.captor(T.class)` + `captor.capture()` |
 
 JMockit's rule that all arguments must be matchers once one is, holds in Stunt too: `foo.bar(arg.eq("x"), arg.anyInt())`.
-Use `arg.anyInt()` and friends for primitive parameters, never `arg.any()`.
+Use `arg.anyInt()` and friends for primitive parameters, never `arg.any()`; a captor for a primitive parameter
+is `arg.captor(int.class)`.
 
 ## Partial mocking
 

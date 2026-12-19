@@ -2,6 +2,7 @@ package org.openbrod.stuntmock;
 
 import java.io.Serializable;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -65,6 +66,7 @@ public final class Stubbing {
         return this;
     }
 
+    /** Throws {@code throwable} at the call; a checked exception the method does not declare is thrown as it is. */
     public Stubbing thenThrow(Throwable throwable) {
         Objects.requireNonNull(throwable, "throwable");
         chain.addStep(Answer.throwing(throwable));
@@ -84,10 +86,9 @@ public final class Stubbing {
             chain.addStep(Answer.PROCEED_ANSWER);   // a proxy in the group has no original and answers the default value
             return this;
         }
-        java.lang.reflect.Method declared = Descriptors.find(declaration.declaredType(), method().getName(),
-            Descriptors.of(method()));
-        java.lang.reflect.Method original = declared != null ? declared : method();
-        if (declaration.proxy() || java.lang.reflect.Modifier.isAbstract(original.getModifiers())) {
+        Method declared = Descriptors.find(declaration.declaredType(), method().getName(), Descriptors.of(method()));
+        Method original = declared != null ? declared : method();
+        if (declaration.proxy() || Modifier.isAbstract(original.getModifiers())) {
             throw new StuntException(chain.describeShort() + ".thenCallOriginal(): " + Descriptors.pretty(original)
                 + " is abstract, there is no original to call");
         }
@@ -102,6 +103,7 @@ public final class Stubbing {
         return doing(closure, inv -> closure.call(), null);
     }
 
+    /** {@link #thenDo(Fn0)} with a block that returns nothing; a non-void method then answers its default value. */
     public Stubbing thenDo(Proc0 closure) {
         return doing(closure, inv -> {
             closure.call();

@@ -50,9 +50,10 @@ testImplementation("org.openbrod.stuntmock:stunt:0.1.0")        // Gradle
 </dependency>
 ```
 
-Requires Java 17+ and JUnit 5. Add `-XX:+EnableDynamicAgentLoading` to the test JVM on JDK 21+ to silence the
-dynamic-agent warning (Gradle: `tasks.test { jvmArgs("-XX:+EnableDynamicAgentLoading") }`); Stunt attaches
-its agent itself, the same way Mockito does.
+Requires Java 11 or newer and JUnit 5 or 6 (the JUnit Jupiter API); every build is tested on Java 11, 17, 21 and
+25. Add `-XX:+EnableDynamicAgentLoading` to the test JVM on JDK 21+ to silence the dynamic-agent warning
+(Gradle: `tasks.test { jvmArgs("-XX:+EnableDynamicAgentLoading") }`); Stunt attaches its agent itself, the same
+way Mockito does.
 
 Register the extension with `@ExtendWith(StuntExtension.class)` (or set
 `junit.jupiter.extensions.autodetection.enabled=true` in `junit-platform.properties`: Stunt ships the service
@@ -114,7 +115,7 @@ Each of the three is the right tool for a different code base.
 | Failures name the declaration and call sites, with a state dump | ❌ | ❌ | ✅ |
 | Frozen clock built in | ❌ | ❌ | ✅ |
 | Runs without an agent | ✅ except inline | ❌ | ❌ |
-| Current JDKs | ✅ 8+ | ❌ lags | ✅ 17+ |
+| Current JDKs | ✅ 8+ | ❌ lags | ✅ 11+ |
 | Mature, large community | ✅ | ❌ | ❌ new |
 
 If your code takes its collaborators through constructors and you want the most widely known tool, use

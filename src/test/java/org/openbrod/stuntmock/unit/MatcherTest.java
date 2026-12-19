@@ -125,4 +125,38 @@ class MatcherTest {
         StuntException e = assertThrows(StuntException.class, names::getValue);
         assertTrue(e.getMessage().contains("No argument captured"), e.getMessage());
     }
+
+    // ---------------------------------------------------------------- matchers and captors on primitive parameters
+
+    /** A captor of a primitive's type returns zero into the closure, so it can stand for a primitive parameter. */
+    @Test
+    void captorOnAPrimitiveParameter() {
+        Captor< Integer > first = arg.captor(Integer.class);
+        Captor< Integer > second = arg.captor(int.class);
+        when(Greeter.class, g -> g.add(first.capture(), second.capture())).thenReturn(1);
+        new Greeter().add(5, 6);
+        new Greeter().add(7, 8);
+        assertEquals(List.of(5, 7), first.getValues());
+        assertEquals(8, second.getValue());
+        assertEquals("arg.captor(Integer)", second.toString());
+    }
+
+    @Test
+    void typedAnyOnAPrimitiveParameter() {
+        when(Greeter.class, g -> g.add(arg.any(int.class), arg.any(Integer.class))).thenReturn(1);
+        assertEquals(1, new Greeter().add(5, 6));
+    }
+
+    /** {@code any()} returns null and cannot be unboxed; the message says what to write instead. */
+    @Test
+    void nullReturningMatcherOnAPrimitiveParameterExplainsItself() {
+        StuntException e = assertThrows(StuntException.class, () -> when(Greeter.class, g -> g.add(arg.any(), arg.anyInt())));
+        assertTrue(e.getMessage().contains("the closure threw java.lang.NullPointerException"), e.getMessage());
+        assertTrue(e.getMessage().contains("cannot stand for a primitive parameter: use anyInt() and friends"),
+            e.getMessage());
+        // a NullPointerException with no matcher involved gets no such advice
+        String nothing = null;
+        StuntException plain = assertThrows(StuntException.class, () -> when(() -> Tools.doubled(nothing.length())));
+        assertFalse(plain.getMessage().contains("primitive parameter"), plain.getMessage());
+    }
 }

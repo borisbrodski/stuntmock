@@ -13,6 +13,8 @@ import java.util.Set;
  */
 final class Hierarchy {
 
+    private static final ClassLoader PLATFORM_LOADER = ClassLoader.getPlatformClassLoader();
+
     private Hierarchy() {
     }
 
@@ -23,7 +25,7 @@ final class Hierarchy {
             return new ArrayList<>(result);
         }
         Class< ? > current = type;
-        while (current != null && current != Object.class && !isJdk(current)) {
+        while (current != null && !isJdk(current)) {
             result.add(current);
             for (Class< ? > iface : current.getInterfaces()) {
                 addInterface(iface, result);
@@ -43,9 +45,13 @@ final class Hierarchy {
         }
     }
 
+    /**
+     * Whether the type belongs to the JDK, told by its class loader (bootstrap or platform) rather than by its
+     * name: {@code javax.persistence} or {@code javax.inject} classes come from libraries on the class path and
+     * are ordinary classes to Stunt, while {@code javax.sql} is part of the JDK.
+     */
     static boolean isJdk(Class< ? > type) {
-        String name = type.getName();
-        return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("jdk.")
-            || name.startsWith("sun.") || name.startsWith("com.sun.");
+        ClassLoader loader = type.getClassLoader();
+        return loader == null || loader == PLATFORM_LOADER;
     }
 }

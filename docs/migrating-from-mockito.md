@@ -80,7 +80,7 @@ Move each `verify` **above** the production call; the count is checked at the en
 | `argThat(s -> s.length() > 5)` | `arg.argThat((String s) -> s.length() > 5)` (type the parameter) |
 | `intThat`, `longThat`, `doubleThat`, `booleanThat` | the same under `arg.` |
 | `contains("a")`, `startsWith`, `endsWith`, `matches` | the same under `arg.` |
-| `ArgumentCaptor.forClass(T.class)` | `arg.captor(T.class)` |
+| `ArgumentCaptor.forClass(T.class)` | `arg.captor(T.class)`; `arg.captor(int.class)` for a primitive parameter |
 | `refEq`, `isA`, `nullable` | `arg.argThat(...)`, `arg.any(T.class)`, `arg.any()` |
 
 ## What needs a human

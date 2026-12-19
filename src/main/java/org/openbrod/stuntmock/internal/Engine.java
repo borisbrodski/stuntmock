@@ -1,26 +1,34 @@
 package org.openbrod.stuntmock.internal;
 
 import java.io.File;
+import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.lang.instrument.UnmodifiableClassException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
-import java.util.Collections;
+import java.security.ProtectionDomain;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.openbrod.stuntmock.StuntException;
+
+import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.agent.ByteBuddyAgent;
-import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.dynamic.ClassFileLocator;
 import net.bytebuddy.dynamic.loading.ClassInjector;
+import net.bytebuddy.dynamic.scaffold.MethodGraph;
+import net.bytebuddy.implementation.Implementation;
+import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
-import net.bytebuddy.utility.JavaModule;
+import net.bytebuddy.pool.TypePool;
 
 /**
  * Installs the agent once per JVM, injects the bootstrap dispatcher, and instruments declared classes on demand.
@@ -30,9 +38,19 @@ import net.bytebuddy.utility.JavaModule;
 public final class Engine {
 
     private static final String DISPATCH_PACKAGE = "org.openbrod.stuntmock.dispatch.";
-    private static final List< String > DISPATCH_CLASSES = List.of(DISPATCH_PACKAGE + "StuntResult",
+    private static final List< String > DISPATCH_CLASSES = Arrays.asList(DISPATCH_PACKAGE + "StuntResult",
         DISPATCH_PACKAGE + "StuntHandler", DISPATCH_PACKAGE + "StuntDispatcher");
-    private static final Set< String > INSTRUMENTED_NAMES = Collections.synchronizedSet(new HashSet<>());
+
+    /** Every method with a body the compiler wrote: no constructors, no bridges, no lambda bodies. */
+    private static final ElementMatcher< MethodDescription > INTERCEPTED = ElementMatchers.isMethod()
+        .and(ElementMatchers.not(ElementMatchers.isAbstract()))
+        .and(ElementMatchers.not(ElementMatchers.isNative()))
+        .and(ElementMatchers.not(ElementMatchers.isSynthetic()));
+
+    /** The names the transformer acts on; the JVM offers it every class it loads, on any thread. */
+    private static final Set< String > INSTRUMENTED_NAMES = ConcurrentHashMap.newKeySet();
+    /** The JVM swallows what a class file transformer throws; the transformer leaves it here for {@link #instrument}. */
+    private static final Map< String, Throwable > TRANSFORM_ERRORS = new ConcurrentHashMap<>();
     private static final Set< Class< ? > > INSTRUMENTED = new HashSet<>();
     private static Instrumentation instrumentation;
     private static boolean installed;
@@ -47,55 +65,88 @@ public final class Engine {
         instrumentation = ByteBuddyAgent.install();
         injectDispatcher();
         registerHandler();
-        new AgentBuilder.Default()
-            .disableClassFormatChanges()
-            .ignore(ElementMatchers.none())
-            .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
-            .with(AgentBuilder.InitializationStrategy.NoOp.INSTANCE)
-            .with(AgentBuilder.TypeStrategy.Default.REDEFINE)
-            .with(new ErrorListener())
-            .type((typeDescription, classLoader, module, classBeingRedefined, protectionDomain) ->
-                INSTRUMENTED_NAMES.contains(typeDescription.getName()))
-            .transform((builder, typeDescription, classLoader, module, protectionDomain) ->
-                builder.visit(Advice.to(StuntAdvice.class).on(ElementMatchers.isMethod()
-                    .and(ElementMatchers.not(ElementMatchers.isAbstract()))
-                    .and(ElementMatchers.not(ElementMatchers.isNative()))
-                    .and(ElementMatchers.not(ElementMatchers.isSynthetic())))))
-            .installOn(instrumentation);
+        instrumentation.addTransformer(new AdviceInliner(), true);
         installed = true;
     }
 
     /** Instruments the class and every class of its hierarchy whose method bodies can run for it. */
     public static synchronized void instrument(Class< ? > type) {
+        String refusal = Undeclarable.reason(type);
+        if (refusal != null) {
+            throw new StuntException(refusal); // before the agent is even installed
+        }
         install();
         for (Class< ? > c : Hierarchy.of(type)) {
             if (INSTRUMENTED.contains(c)) {
                 continue;
+            }
+            if (c != type && Undeclarable.reason(c) != null) {
+                continue; // a superclass from the test machinery: its methods simply stay real
             }
             if (!instrumentation.isModifiableClass(c)) {
                 throw new StuntException(c.getName() + " cannot be instrumented (not modifiable by the JVM)");
             }
             INSTRUMENTED_NAMES.add(c.getName());
             TRANSFORM_ERRORS.remove(c.getName());
+            Throwable failure;
             try {
                 instrumentation.retransformClasses(c);
+                failure = TRANSFORM_ERRORS.remove(c.getName());
             }
             catch (UnmodifiableClassException | RuntimeException | LinkageError e) {
-                INSTRUMENTED_NAMES.remove(c.getName());
-                throw new StuntException("Could not instrument " + c.getName() + ": " + e, e);
+                failure = e;
             }
-            // the JVM swallows exceptions a class file transformer throws; the listener records them for us
-            Throwable transformError = TRANSFORM_ERRORS.remove(c.getName());
-            if (transformError != null) {
+            if (failure != null) {
                 INSTRUMENTED_NAMES.remove(c.getName());
-                throw new StuntException("Could not instrument " + c.getName() + ": " + transformError, transformError);
+                throw new StuntException("Could not instrument " + c.getName() + ": " + failure, failure);
             }
             INSTRUMENTED.add(c);
         }
     }
 
-    public static synchronized boolean isInstrumented(Class< ? > type) {
-        return INSTRUMENTED.contains(type);
+    // ---------------------------------------------------------------- the transformer
+
+    /**
+     * Inlines {@link StuntAdvice} into the methods of the declared classes and leaves every other class alone.
+     * The shape of a class never changes (no members are added), so classes that are already loaded, and their
+     * existing objects, can be retransformed.
+     */
+    private static final class AdviceInliner implements ClassFileTransformer {
+
+        private final ByteBuddy byteBuddy = new ByteBuddy()
+            .with(Implementation.Context.Disabled.Factory.INSTANCE)
+            .with(MethodGraph.Compiler.ForDeclaredMethods.INSTANCE);
+        private final ClassFileLocator adviceLocator = ClassFileLocator.ForClassLoader.of(StuntAdvice.class.getClassLoader());
+
+        @Override
+        public byte[] transform(ClassLoader loader, String internalName, Class< ? > classBeingRedefined,
+                                ProtectionDomain protectionDomain, byte[] classFile) {
+            if (internalName == null) {
+                return null;
+            }
+            String name = internalName.replace('/', '.');
+            if (!INSTRUMENTED_NAMES.contains(name)) {
+                return null;
+            }
+            try {
+                // described from the class file at hand, not through reflection: nothing is loaded while the JVM
+                // is in the middle of (re)defining this class
+                ClassFileLocator locator = new ClassFileLocator.Compound(ClassFileLocator.Simple.of(name, classFile),
+                    ClassFileLocator.ForClassLoader.of(loader));
+                TypeDescription type = TypePool.Default.of(locator).describe(name).resolve();
+                byte[] instrumented = byteBuddy.decorate(type, locator)
+                    .visit(Advice.to(StuntAdvice.class, adviceLocator).on(INTERCEPTED))
+                    .make()
+                    .getBytes();
+                Log.debug(() -> "instrumented " + name);
+                return instrumented;
+            }
+            catch (Throwable t) {
+                TRANSFORM_ERRORS.put(name, t);
+                Log.warn("Instrumentation of " + name + " failed: " + t, t);
+                return null;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- bootstrap dispatcher
@@ -115,6 +166,12 @@ public final class Engine {
             temp.deleteOnExit();
             ClassInjector.UsingInstrumentation.of(temp, ClassInjector.UsingInstrumentation.Target.BOOTSTRAP,
                 instrumentation).injectRaw(types);
+            File[] jars = temp.listFiles();
+            if (jars != null) {
+                for (File jar : jars) {
+                    jar.deleteOnExit(); // registered after the directory, hence deleted before it
+                }
+            }
         }
         catch (Exception e) {
             throw new StuntException("Could not inject the Stunt dispatcher into the bootstrap class loader", e);
@@ -152,25 +209,6 @@ public final class Engine {
         }
         catch (ReflectiveOperationException e) {
             throw new StuntException("Could not register the Stunt handler", e);
-        }
-    }
-
-    // ---------------------------------------------------------------- diagnostics
-
-    private static final java.util.Map< String, Throwable > TRANSFORM_ERRORS = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static final class ErrorListener extends AgentBuilder.Listener.Adapter {
-        @Override
-        public void onError(String typeName, ClassLoader classLoader, JavaModule module, boolean loaded,
-                            Throwable throwable) {
-            TRANSFORM_ERRORS.put(typeName, throwable);
-            Log.warn("Instrumentation of " + typeName + " failed: " + throwable, throwable);
-        }
-
-        @Override
-        public void onTransformation(TypeDescription typeDescription, ClassLoader classLoader, JavaModule module,
-                                     boolean loaded, net.bytebuddy.dynamic.DynamicType dynamicType) {
-            Log.debug(() -> "instrumented " + typeDescription.getName());
         }
     }
 }

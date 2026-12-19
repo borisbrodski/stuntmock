@@ -16,6 +16,7 @@ import org.openbrod.stuntmock.StuntException;
 import org.openbrod.stuntmock.StuntExtension;
 import org.openbrod.stuntmock.StuntSettings;
 import org.openbrod.stuntmock.fakes.Registry;
+import org.openbrod.stuntmock.unit.fixtures.FailingInitializationFixture;
 import org.openbrod.stuntmock.unit.fixtures.ForkedMain;
 import org.openbrod.stuntmock.unit.fixtures.GlobalClockFixture;
 import org.openbrod.stuntmock.unit.fixtures.StaticInitializationFixture;
@@ -107,6 +108,26 @@ class InitializationTest {
             ForkedMain.class.getName(), StaticInitializationFixture.class.getName()).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes());
         assertEquals(0, process.waitFor(), output);
+    }
+
+    /**
+     * An initialization block that throws fails every test class with its cause, and is not run a second time:
+     * what it registered before it failed would otherwise be registered twice.
+     */
+    @Test
+    void aFailingInitializationFailsEveryClassAndRunsOnce() throws Exception {
+        String java = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
+        Process process = new ProcessBuilder(java, "-XX:+EnableDynamicAgentLoading", "-cp", classpath(),
+            ForkedMain.class.getName(), FailingInitializationFixture.First.class.getName(),
+            FailingInitializationFixture.Second.class.getName()).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes());
+        assertEquals(1, process.waitFor(), output);
+        String expected = "Stunt's initialization failed when the first test class ("
+            + FailingInitializationFixture.First.class.getName() + ") opened: java.lang.IllegalStateException:"
+            + " the test container did not start. It runs once per JVM and is not repeated";
+        int first = output.indexOf(expected);
+        assertTrue(first >= 0 && output.indexOf(expected, first + 1) > first, output);  // once per test class
+        assertTrue(output.contains("REPORT initialization runs: 1"), output);
     }
 
     /** {@code StuntSettings.freezeClock(true)} freezes the clock in every class without registering FrozenClock. */

@@ -10,13 +10,28 @@ permissions:
 
 jobs:
   build:
-    name: JDK ${{ matrix.java }} on ${{ matrix.os }}
+    name: JDK ${{ matrix.java }}${{ matrix.junit != 'default' && format(', JUnit {0}', matrix.junit) || '' }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # the newest JDK is an early look at what is coming: its result is reported but does not fail the build
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        java: [17, 21]
+        # the baseline, every LTS release since, and (below) the newest release
+        java: [11, 17, 21, 25]
+        # default: JUnit 5 below Java 17, JUnit 6 from there on. A dimension of its own, so that the entry with
+        # JUnit 5 below is an additional job and not a change to the Java 21 job of the matrix.
+        junit: [default]
+        include:
+          # what most projects run today: a current JDK with JUnit 5
+          - os: ubuntu-latest
+            java: 21
+            junit: 5
+          - os: ubuntu-latest
+            java: 27
+            junit: default
+            experimental: true
     steps:
       - uses: actions/checkout@v7
       - uses: gradle/actions/wrapper-validation@v6
@@ -28,13 +43,14 @@ jobs:
             21
       - uses: gradle/actions/setup-gradle@v6
       - name: Build and test
-        # the toolchain compiles with 21 (release 17); the test JVM is the matrix JDK.
+        # the toolchain compiles with 21 (--release 11); the test JVM is the matrix JDK, on JUnit 5 below Java 17
+        # and on JUnit 6 from there on.
         # bash on every runner: PowerShell splits -Porg.gradle.java... at the dot and Gradle sees a task name
         shell: bash
-        run: ./gradlew build -PtestJdk=${{ matrix.java }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 --no-daemon
+        run: ./gradlew build -PtestJdk=${{ matrix.java }} ${{ matrix.junit != 'default' && format('-PtestJunit={0}', matrix.junit) || '' }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.java }}_X64,JAVA_HOME_21_X64 --no-daemon
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: test-report-${{ matrix.os }}-jdk${{ matrix.java }}
+          name: test-report-${{ matrix.os }}-jdk${{ matrix.java }}${{ matrix.junit != 'default' && format('-junit{0}', matrix.junit) || '' }}
           path: build/reports/tests/test

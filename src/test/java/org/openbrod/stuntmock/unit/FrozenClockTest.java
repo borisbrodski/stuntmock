@@ -205,6 +205,15 @@ class FrozenClockTest {
         assertEquals(frozen, ZonedDateTime.now());
     }
 
+    /** Registered without {@code StuntExtension} before it, the clock has no scope to map in and says so. */
+    @Test
+    void frozenClockNeedsStuntExtensionBeforeIt() {
+        Throwable failure = Launch.firstFailure(org.openbrod.stuntmock.unit.fixtures.ClockWithoutStuntFixture.class);
+        assertTrue(failure instanceof StuntException, String.valueOf(failure));
+        assertEquals("FrozenClock needs the Stunt class scope: register StuntExtension before it, e.g."
+            + " @ExtendWith({StuntExtension.class, FrozenClock.class})", failure.getMessage());
+    }
+
     // ---------------------------------------------------------------- class-level @PretendRunningAt
 
     /**

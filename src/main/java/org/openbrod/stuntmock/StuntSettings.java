@@ -1,6 +1,11 @@
 package org.openbrod.stuntmock;
 
 import java.lang.reflect.Method;
+import java.util.AbstractMap.SimpleImmutableEntry;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.function.Predicate;
 
 import org.openbrod.stuntmock.internal.Scope;
@@ -43,9 +48,14 @@ public final class StuntSettings {
     private static volatile Predicate< Method > getter = BEANS_GETTER;
     private static volatile Predicate< Method > setter = BEANS_SETTER;
 
-    private static final java.util.List< Runnable > INITIALIZATION = new java.util.ArrayList<>();
-    private static final java.util.List< Object[] > DEFAULTS = new java.util.ArrayList<>();
+    private static final List< Runnable > INITIALIZATION = new ArrayList<>();
+    /** The {@link #defaults(String, Runnable)} blocks by label, in registration order; a label may repeat. */
+    private static final List< Map.Entry< String, Runnable > > DEFAULTS = new ArrayList<>();
+    /** The first test class, once initialization ran for it (successfully or not). */
     private static volatile String initializedFor;
+    private static Throwable initializationFailure;
+    private static boolean initializing;
+    private static volatile boolean freezeClock;
 
     private StuntSettings() {
     }
@@ -75,7 +85,7 @@ public final class StuntSettings {
      * {@code when}, {@code infrastructure}): there is no test class yet; that is what {@link #defaults} is for.
      */
     public static synchronized void initialization(Runnable block) {
-        if (initializedFor != null) {
+        if (initializedFor != null && !initializing) {
             throw new StuntException("Too late: Stunt already ran its initialization for the first test class ("
                 + initializedFor + "), so this block would be missing from it. Register initialization before any"
                 + " test class opens: in a static initializer of a shared base test class, or by implementing"
@@ -104,42 +114,49 @@ public final class StuntSettings {
             throw new StuntException("Too late: Stunt already ran its initialization for the first test class ("
                 + initializedFor + "). Register defaults from a StuntSettings.initialization(...) block or a StuntInitializer");
         }
-        DEFAULTS.add(new Object[] {label, block});
+        DEFAULTS.add(new SimpleImmutableEntry<>(label, block));
     }
 
-    private static boolean initializing;
-
-    /** Internal: runs the registered initialization once, before the first class scope opens. */
+    /**
+     * Internal: runs the registered initialization once, before the first class scope opens. A failure is
+     * remembered and reported for every later test class as well, without running anything again: the blocks
+     * that succeeded have already registered their resolvers and defaults, and a second run would double them.
+     */
     public static synchronized void runInitialization(String firstTestClass) {
-        if (initializedFor != null) {
-            return;
-        }
-        initializing = true;
-        try {
-            for (StuntInitializer initializer : java.util.ServiceLoader.load(StuntInitializer.class)) {
-                initializer.initialize();
+        if (initializedFor == null) {
+            initializedFor = firstTestClass;
+            initializing = true;
+            try {
+                for (StuntInitializer initializer : ServiceLoader.load(StuntInitializer.class)) {
+                    initializer.initialize();
+                }
+                for (int i = 0; i < INITIALIZATION.size(); i++) { // blocks may register further blocks
+                    INITIALIZATION.get(i).run();
+                }
             }
-            for (int i = 0; i < INITIALIZATION.size(); i++) { // blocks may register further blocks
-                INITIALIZATION.get(i).run();
+            catch (RuntimeException | Error e) {
+                initializationFailure = e;
+            }
+            finally {
+                initializing = false;
             }
         }
-        finally {
-            initializing = false;
+        if (initializationFailure != null) {
+            throw new StuntException("Stunt's initialization failed when the first test class (" + initializedFor
+                + ") opened: " + initializationFailure + ". It runs once per JVM and is not repeated, so every"
+                + " test class fails until the StuntInitializer or StuntSettings.initialization(...) block is fixed",
+                initializationFailure);
         }
-        initializedFor = firstTestClass;
     }
 
     /** Internal: applies the registered defaults to the class scope that just opened. */
     public static void applyDefaults() {
-        for (Object[] entry : DEFAULTS) {
-            infrastructure((String) entry[0], (Runnable) entry[1]);
+        for (Map.Entry< String, Runnable > entry : DEFAULTS) {
+            infrastructure(entry.getKey(), entry.getValue());
         }
     }
 
-
     // ---------------------------------------------------------------- frozen clock
-
-    private static volatile boolean freezeClock;
 
     /**
      * Freezes the {@code java.time} clock in every test class, through {@code FrozenClock}, without registering

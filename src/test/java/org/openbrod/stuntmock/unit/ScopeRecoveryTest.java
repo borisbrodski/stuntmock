@@ -8,9 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.platform.launcher.listeners.TestExecutionSummary;
 
 import org.openbrod.stuntmock.unit.fixtures.BrokenDeclarationFixture;
+import org.openbrod.stuntmock.unit.fixtures.FailingInstanceFixture;
 import org.openbrod.stuntmock.unit.fixtures.HealthyFixture;
 import org.openbrod.stuntmock.unit.fixtures.NestedFixture;
 import org.openbrod.stuntmock.unit.fixtures.StaticNestedClockFixture;
+import org.openbrod.stuntmock.unit.fixtures.UndeclaredGreeterFixture;
 
 /**
  * Scopes never leak from one test class into the next: a class whose {@code beforeAll} fails leaves nothing
@@ -23,9 +25,9 @@ class ScopeRecoveryTest {
     @Test
     void aFailedBeforeAllLeavesNoScopeBehind() {
         TestExecutionSummary summary = Launch.summaryOf(BrokenDeclarationFixture.class, HealthyFixture.class);
-        assertEquals(1, summary.getTotalFailureCount(), describe(summary));
-        assertTrue(String.valueOf(summary.getFailures().get(0).getException()).contains("PriceService"), describe(summary));
-        assertEquals(1, summary.getTestsSucceededCount(), describe(summary));
+        assertEquals(1, summary.getTotalFailureCount(), Launch.describe(summary));
+        assertTrue(String.valueOf(summary.getFailures().get(0).getException()).contains("PriceService"), Launch.describe(summary));
+        assertEquals(1, summary.getTestsSucceededCount(), Launch.describe(summary));
     }
 
     @Test
@@ -40,15 +42,19 @@ class ScopeRecoveryTest {
     @Test
     void aStaticNestedClassRunFirstLeavesNoFrozenClockBehind() {
         TestExecutionSummary summary = Launch.summaryOf(StaticNestedClockFixture.Standalone.class, StaticNestedClockFixture.class);
-        assertEquals(0, summary.getTotalFailureCount(), describe(summary));
-        assertEquals(2, summary.getTestsSucceededCount(), describe(summary));
+        assertEquals(0, summary.getTotalFailureCount(), Launch.describe(summary));
+        assertEquals(2, summary.getTestsSucceededCount(), Launch.describe(summary));
     }
 
-    private static String describe(TestExecutionSummary summary) {
-        StringBuilder sb = new StringBuilder();
-        for (TestExecutionSummary.Failure f : summary.getFailures()) {
-            sb.append(f.getTestIdentifier().getDisplayName()).append(" -> ").append(f.getException()).append('\n');
-        }
-        return sb.toString();
+    /**
+     * A test instance that another extension fails to prepare, after Stunt bound its fields, never reaches
+     * {@code afterEach}. Whatever its fields declared must not be declared in the class that runs next.
+     */
+    @Test
+    void aTestInstanceThatCouldNotBePreparedLeavesNoDeclarationBehind() {
+        TestExecutionSummary summary = Launch.summaryOf(FailingInstanceFixture.class, UndeclaredGreeterFixture.class);
+        assertEquals(1, summary.getTotalFailureCount(), Launch.describe(summary));
+        assertTrue(Launch.describe(summary).contains("injection failed"), Launch.describe(summary));
+        assertEquals(1, summary.getTestsSucceededCount(), Launch.describe(summary));
     }
 }

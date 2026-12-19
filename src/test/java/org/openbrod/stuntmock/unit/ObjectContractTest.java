@@ -2,6 +2,7 @@ package org.openbrod.stuntmock.unit;
 
 import static org.openbrod.stuntmock.Stunt.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.openbrod.stuntmock.fakes.Greeter;
 import org.openbrod.stuntmock.MissingCallError;
 import org.openbrod.stuntmock.Stub;
 import org.openbrod.stuntmock.StubPartially;
@@ -50,7 +52,7 @@ class ObjectContractTest {
 
         @Override
         public boolean equals(Object o) {
-            return o instanceof Keyword s && s.name.equals(name);
+            return o instanceof Keyword && ((Keyword) o).name.equals(name);
         }
     }
 
@@ -116,5 +118,45 @@ class ObjectContractTest {
         UnexpectedCallError e = assertThrows(UnexpectedCallError.class, a::toString);
         assertTrue(e.getMessage().contains("never()"), e.getMessage());
         TestSupport.clearRecordedFailures();
+    }
+
+    // ---------------------------------------------------------------- handles
+
+    /** A handle is compared and hashed by identity, whatever its class implements: it has no state to compare. */
+    @Test
+    void aHandleHasIdentityEqualsAndHashCode() {
+        Greeter handle = stub(Greeter.class);
+        assertEquals(System.identityHashCode(handle), handle.hashCode());
+        assertTrue(handle.equals(handle));
+        assertFalse(handle.equals(new Greeter()));
+        assertTrue(handle.toString().startsWith("handle of Greeter@"), handle.toString());
+    }
+
+    @Test
+    void anInstanceMockHasIdentityEqualsAndHashCodeEvenOutsideAScope() throws InterruptedException {
+        org.openbrod.stuntmock.fakes.PriceService prices = stubProxy(org.openbrod.stuntmock.fakes.PriceService.class);
+        assertEquals(System.identityHashCode(prices), prices.hashCode());
+        assertTrue(prices.equals(prices));
+        assertFalse(prices.equals("something else"));
+
+        Object[] seen = new Object[3];
+        Thread other = new Thread(() -> {                 // no scope on this thread: defaults and identity
+            seen[0] = prices.rateFor("DE");
+            seen[1] = prices.hashCode();
+            seen[2] = prices.toString();
+        });
+        other.start();
+        other.join();
+        assertEquals(0d, seen[0]);
+        assertEquals(System.identityHashCode(prices), seen[1]);
+        assertTrue(seen[2].toString().startsWith("handle of PriceService@"), seen[2].toString());
+    }
+
+    @Test
+    void anInstanceMockThrowsWhatItsChainThrows() {
+        org.openbrod.stuntmock.fakes.PriceService prices = stubProxy(org.openbrod.stuntmock.fakes.PriceService.class);
+        when(() -> prices.rateFor("XX")).thenThrow(new java.io.IOException("checked, undeclared"));
+        Exception e = assertThrows(Exception.class, () -> prices.rateFor("XX"));
+        assertEquals("checked, undeclared", e.getMessage());
     }
 }

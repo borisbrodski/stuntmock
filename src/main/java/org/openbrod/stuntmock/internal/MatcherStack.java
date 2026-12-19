@@ -22,6 +22,11 @@ public final class MatcherStack {
         return matchers;
     }
 
+    /** Whether a matcher was registered since the last {@link #drain()} or {@link #clear()}. */
+    public static boolean isEmpty() {
+        return STACK.get().isEmpty();
+    }
+
     public static void clear() {
         STACK.get().clear();
     }

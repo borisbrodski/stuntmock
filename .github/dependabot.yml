@@ -4,6 +4,13 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # junit5Version stays on JUnit 5 on purpose: it is the API the library is compiled against and the JUnit
+      # the suite runs on below Java 17. A new JUnit major is adopted by hand, next to the existing ones.
+      - dependency-name: "org.junit:junit-bom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.junit.jupiter:junit-jupiter-api"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

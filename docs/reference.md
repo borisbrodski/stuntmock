@@ -510,8 +510,9 @@ and any test may still add its own `when` on them. `FrozenClockTest` is the spec
 3. **Retransformation.** Declaring a class retransforms it (and its non-JDK superclasses and interfaces) with a
    ByteBuddy advice at the top of every method body. No fields or methods are added, so already loaded classes
    and existing instances are unaffected: their next call runs the new bytecode. Line numbers are preserved;
-   stepping through instrumented code in a debugger works. A failure inside the transformation (which the JVM
-   itself would swallow) is caught by Stunt's listener and reported as an error with its cause.
+   stepping through instrumented code in a debugger works. Stunt's class file transformer acts on declared
+   classes only, so every other class the JVM loads passes through untouched. A failure inside the
+   transformation (which the JVM itself would swallow) is recorded and reported as an error with its cause.
 4. **Dispatch.** The advice asks the dispatcher whether the call belongs to a declaration in the current thread's
    scope. If not, the body runs. If so, the newest matching chain answers, or the mode decides.
 5. **Capture.** A `when`/`verify` closure is inspected (SerializedLambda plus the lambda's bytecode) to find the
@@ -532,7 +533,8 @@ Dependencies: `byte-buddy`, `byte-buddy-agent`, `objenesis`. No Mockito.
 - Static methods inherited from a superclass are intercepted as part of the declared class's hierarchy, whichever
   class name the call site uses.
 - Interfaces without a resolver need `@Stub(proxy = true)` / `stubProxy(...)` and are then instance mocks;
-  `@StubPartially` is not available for them.
+  `@StubPartially` is not available for them, and neither is `callOriginal()`. The type may be package-private
+  or a private nested type. A sealed interface cannot be an instance mock; declare one of the classes it permits.
 - JDK classes can be declared, but their hierarchy is not walked (declaring `LocalDate` does not touch
   `Object`). A class is a JDK class if the JDK's class loaders define it: `javax.persistence` or `javax.inject`
   come from libraries and are ordinary classes, hierarchy and resolvers included.
@@ -559,11 +561,24 @@ Dependencies: `byte-buddy`, `byte-buddy-agent`, `objenesis`. No Mockito.
 ./gradlew test
 ```
 
-The Gradle build targets Java 21, pulls ByteBuddy, Objenesis and JUnit from Maven Central and sets
-`-XX:+EnableDynamicAgentLoading` for the test JVM. `scripts/build-without-gradle.sh` compiles and runs the suite with plain `javac` and
-the JUnit console launcher against jars in `/usr/share/java`, for environments without Gradle.
+Stunt runs on Java 11 and newer, with JUnit 5 or JUnit 6. The Gradle build compiles with JDK 21 for Java 11
+(`--release 11`), pulls ByteBuddy, Objenesis and JUnit from Maven Central and sets
+`-XX:+EnableDynamicAgentLoading` for the test JVM. The suite runs on the JDK named with `-PtestJdk` (default
+21), on JUnit 5 below Java 17 and on JUnit 6 from there on; CI runs it on Java 11, 17, 21 and 25, on Linux and
+Windows:
+
+```
+./gradlew test -PtestJdk=11                     # any installed JDK from 11 on
+./gradlew test -PtestJdk=21 -PtestJunit=5       # JUnit 5 on a JDK that would default to JUnit 6
+./gradlew test jacocoTestReport -Pcoverage      # build/reports/jacoco/test/html/index.html
+```
+
+`scripts/build-without-gradle.sh` compiles and runs the suite with plain `javac` and the JUnit console launcher
+against jars in `/usr/share/java`, for environments without Gradle; with the jars of Ubuntu 24.04 that is also a
+run against ByteBuddy 1.14 and JUnit 5.9.
 
 The test suite under `src/test/java/.../stunt/unit` doubles as the specification: one class per feature
 (`DeclarationTest`, `SequenceTest`, `VerifyTest`, `ThenDoTest`, `MatcherTest`, `InheritanceTest`,
 `ResolverTest`, `LifecycleTest`, `JdkClassTest`, `MisuseTest`, `DiagnosticsTest`, …), fake production classes in
-`stunt/fakes`.
+`stunt/fakes`. Tests of language features newer than Java 11 in the classes under test (records, enums, sealed
+types) are in `src/test/java17` and run on Java 17 and newer.

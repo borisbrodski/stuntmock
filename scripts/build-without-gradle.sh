@@ -7,9 +7,9 @@ set -e
 cd "$(dirname "$0")/.."
 CP=/usr/share/java/byte-buddy.jar:/usr/share/java/byte-buddy-agent.jar:/usr/share/java/objenesis.jar:/usr/share/java/junit-platform-console-standalone.jar
 rm -rf build/classes build/test-classes && mkdir -p build/classes build/test-classes
-javac --release 17 -parameters -Xlint:all -Xlint:-processing -Xlint:-classfile -d build/classes -cp $CP $(find src/main/java -name '*.java')
+javac --release 11 -parameters -Xlint:all -Xlint:-processing -Xlint:-classfile -d build/classes -cp $CP $(find src/main/java -name '*.java')
 cp -r src/main/resources/* build/classes/
-javac --release 17 -parameters -Xlint:all -Xlint:-processing -Xlint:-classfile -d build/test-classes -cp build/classes:$CP $(find src/test/java -name '*.java')
+javac --release 11 -parameters -Xlint:all -Xlint:-processing -Xlint:-classfile -d build/test-classes -cp build/classes:$CP $(find src/test/java -name '*.java')
 cp -r src/test/resources/* build/test-classes/ 2>/dev/null || true
 java -XX:+EnableDynamicAgentLoading -Djava.util.logging.config.file=${LOGCFG:-/dev/null} -jar /usr/share/java/junit-platform-console-standalone.jar execute -cp build/classes:build/test-classes:/usr/share/java/byte-buddy.jar:/usr/share/java/byte-buddy-agent.jar:/usr/share/java/objenesis.jar --scan-classpath --include-classname ".*Test$" --details=${DETAILS:-tree} --disable-banner "$@" | tee build/test-summary.txt
 

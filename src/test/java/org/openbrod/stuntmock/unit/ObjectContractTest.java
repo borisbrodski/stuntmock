@@ -52,7 +52,7 @@ class ObjectContractTest {
 
         @Override
         public boolean equals(Object o) {
-            return o instanceof Keyword s && s.name.equals(name);
+            return o instanceof Keyword && ((Keyword) o).name.equals(name);
         }
     }
 

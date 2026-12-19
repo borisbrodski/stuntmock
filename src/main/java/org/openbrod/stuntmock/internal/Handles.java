@@ -54,7 +54,32 @@ final class Handles {
         return superclass != Object.class ? superclass : proxyClass.getInterfaces()[0];
     }
 
+    /**
+     * The simple names of the classes a sealed type permits, or {@code null} if the type is not sealed. Sealed
+     * types exist since Java 17 and this code runs on Java 11, hence the reflection.
+     */
+    private static String permittedSubclasses(Class< ? > type) {
+        try {
+            if (!(Boolean) Class.class.getMethod("isSealed").invoke(type)) {
+                return null;
+            }
+            StringBuilder names = new StringBuilder();
+            for (Class< ? > subclass : (Class< ? >[]) Class.class.getMethod("getPermittedSubclasses").invoke(type)) {
+                names.append(names.length() == 0 ? "" : ", ").append(subclass.getSimpleName());
+            }
+            return names.toString();
+        }
+        catch (ReflectiveOperationException e) {
+            return null; // before Java 17: nothing is sealed
+        }
+    }
+
     private static Class< ? > defineProxyClass(Class< ? > type) {
+        String permitted = permittedSubclasses(type);
+        if (permitted != null) {
+            throw new StuntException(type.getName() + " is sealed: only " + permitted + " may extend it, so an"
+                + " instance mock is not possible. Declare one of those classes instead");
+        }
         // A type of the application gets its proxy in its own package and class loader, so that a type that is
         // not public, or has package-private abstract methods, can be implemented at all. A JDK type (Runnable,
         // Comparator, ...) is public by nature, and nothing may be defined in its package.

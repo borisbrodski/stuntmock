@@ -8,11 +8,32 @@ group = "org.openbrod.stuntmock"
 version = providers.gradleProperty("version").orElse("0.1.0-SNAPSHOT").get()
 description = "Stunt - a mocking framework for JUnit 5 that changes classes in place"
 
+// The library runs on Java 11 and newer. JDK 21 compiles it (--release 11); the suite runs on the JDK given with
+// -PtestJdk, default 21:  ./gradlew test -PtestJdk=11          (and -PtestJunit=5 for JUnit 5 on Java 17+)
+val minimumJava = 11
+val testJdk = providers.gradleProperty("testJdk").map { it.toInt() }.orElse(21).get()
+if (testJdk < minimumJava) {
+    throw GradleException("-PtestJdk=$testJdk: Stunt runs on Java $minimumJava and newer")
+}
+// Tests of language features newer than the baseline (records, enums with bodies, sealed types) live in
+// src/test/java17 and are compiled and run on Java 17+ only.
+val java17Tests = testJdk >= 17
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(21))
     }
     // sources and javadoc jars come from the maven-publish plugin (a second pair here would write the same files)
+}
+
+sourceSets {
+    test {
+        java {
+            if (java17Tests) {
+                srcDir("src/test/java17")
+            }
+        }
+    }
 }
 
 tasks.assemble {
@@ -23,43 +44,60 @@ repositories {
     mavenCentral()
 }
 
-val byteBuddyVersion = "1.18.14"
+val byteBuddyVersion = "1.18.17"
 val objenesisVersion = "3.6"
-val junitVersion = "6.1.3"
+// Stunt is an extension for the JUnit Jupiter API of JUnit 5 and JUnit 6 alike. It is compiled against JUnit 5,
+// whose class files Java 11 can read. The suite runs on JUnit 6 where the JDK allows it (Java 17+) and on JUnit 5
+// below; -PtestJunit=5 runs it on JUnit 5 on any JDK.
+val junit5Version = "5.14.5"
+val junit6Version = "6.1.3"
+val testJunit = providers.gradleProperty("testJunit").map { it.toInt() }.orElse(if (testJdk >= 17) 6 else 5).get()
+if (testJunit != 5 && testJunit != 6 || testJunit == 6 && testJdk < 17) {
+    throw GradleException("-PtestJunit=$testJunit with -PtestJdk=$testJdk: JUnit 5 runs on Java 11+, JUnit 6 on Java 17+")
+}
 
 dependencies {
     api("net.bytebuddy:byte-buddy:$byteBuddyVersion")
     api("net.bytebuddy:byte-buddy-agent:$byteBuddyVersion")
     implementation("org.objenesis:objenesis:$objenesisVersion")
-    compileOnly("org.junit.jupiter:junit-jupiter-api:$junitVersion")
+    compileOnly("org.junit.jupiter:junit-jupiter-api:$junit5Version")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
+    if (testJunit == 6) {
+        testImplementation(platform("org.junit:junit-bom:$junit6Version"))
+    }
+    else {
+        testImplementation(platform("org.junit:junit-bom:$junit5Version"))
+    }
+    testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.platform:junit-platform-launcher")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.release.set(17)          // runs on Java 17 and newer
     // -classfile: ByteBuddy's classes carry @SuppressFBWarnings, whose annotation type is an optional dependency
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing", "-Xlint:-classfile", "-parameters"))
+}
+tasks.compileJava {
+    options.release.set(minimumJava)
+}
+tasks.compileTestJava {
+    // the test classes must load on the JDK the suite runs on, and may read the class files of its JUnit
+    options.release.set(if (java17Tests) 17 else minimumJava)
 }
 
 tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).apply {
         addStringOption("Xdoclint:all,-missing", "-quiet")
-        // JDK types link to the Java 17 API docs; the package index is checked in (gradle/javadoc/jdk17/element-list,
+        // JDK types link to the Java 11 API docs; the package index is checked in (gradle/javadoc/jdk11/element-list,
         // generated from the JDK's java.* modules) so that the build never needs network access
-        linksOffline("https://docs.oracle.com/en/java/javase/17/docs/api/", layout.projectDirectory.dir("gradle/javadoc/jdk17").asFile.path)
+        linksOffline("https://docs.oracle.com/en/java/javase/11/docs/api/", layout.projectDirectory.dir("gradle/javadoc/jdk11").asFile.path)
     }
 }
 
 tasks.test {
     useJUnitPlatform()
-    // run the suite on another JDK than the toolchain compiles with: ./gradlew test -PtestJdk=17
-    val testJdk = providers.gradleProperty("testJdk").map { it.toInt() }.orElse(21)
     javaLauncher.set(javaToolchains.launcherFor {
-        languageVersion.set(JavaLanguageVersion.of(testJdk.get()))
+        languageVersion.set(JavaLanguageVersion.of(testJdk))
     })
     // fixture classes under ...unit.fixtures are run by tests through the launcher, not by the suite
     filter { excludeTestsMatching("org.openbrod.stuntmock.unit.fixtures.*") }
@@ -72,7 +110,8 @@ tasks.test {
     }
     // Guard against silently losing tests (a refactoring that drops a block): the suite must not shrink.
     // Raise the number when tests are added; lower it only in a commit that deliberately removes tests.
-    val expectedMinTests = 368
+    // src/test/java17 holds 6 of them, which Java 11 does not run.
+    val expectedMinTests = if (java17Tests) 374 else 368
     var executed = 0L
     addTestListener(object : TestListener {
         override fun beforeSuite(suite: TestDescriptor) = Unit

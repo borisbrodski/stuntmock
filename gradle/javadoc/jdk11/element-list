@@ -2,12 +2,10 @@ module:java.base
 java.io
 java.lang
 java.lang.annotation
-java.lang.constant
 java.lang.invoke
 java.lang.module
 java.lang.ref
 java.lang.reflect
-java.lang.runtime
 java.math
 java.net
 java.net.spi
@@ -20,6 +18,7 @@ java.nio.file
 java.nio.file.attribute
 java.nio.file.spi
 java.security
+java.security.acl
 java.security.cert
 java.security.interfaces
 java.security.spec
@@ -36,7 +35,6 @@ java.util.concurrent.atomic
 java.util.concurrent.locks
 java.util.function
 java.util.jar
-java.util.random
 java.util.regex
 java.util.spi
 java.util.stream
@@ -133,7 +131,6 @@ javax.naming
 javax.naming.directory
 javax.naming.event
 javax.naming.ldap
-javax.naming.ldap.spi
 javax.naming.spi
 module:java.net.http
 java.net.http
@@ -141,6 +138,7 @@ module:java.prefs
 java.util.prefs
 module:java.rmi
 java.rmi
+java.rmi.activation
 java.rmi.dgc
 java.rmi.registry
 java.rmi.server

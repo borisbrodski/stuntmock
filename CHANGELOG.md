@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Java 11 is the new baseline (was 17), and JUnit 5 and JUnit 6 are both supported: the library is compiled
+  for Java 11 against the JUnit 5 API. The suite runs on Java 11 (JUnit 5.14), 17, 21 and 25 (JUnit 6.1) in CI,
+  on Linux and Windows, plus an early look at the newest JDK that does not fail the build.
+- Records, enums and sealed types in the classes under test are covered by tests; an instance mock of a
+  sealed interface is refused with the classes that may be declared instead.
+- Class files of every version since Java 2 can be declared, for the old jars of a legacy code base.
 - Parallel execution: test classes may run in parallel to each other; a test that JUnit runs on another thread
   than its class (parallel methods) is failed with the reason instead of running without the class's
   declarations.
@@ -17,8 +23,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Group and packages are `org.openbrod.stuntmock` (artifact `org.openbrod.stuntmock:stunt`), for the project home
   [stuntmock.openbrod.org](https://stuntmock.openbrod.org).
 
-- Build: Gradle 9.8.0, ByteBuddy 1.18.14, Objenesis 3.6, JUnit 6.1.3 for the test suite, maven-publish plugin
-  0.37.0 (Central Portal only); the GitHub Actions of the workflows on their current majors.
+- Build: Gradle 9.8.0, ByteBuddy 1.18.17, Objenesis 3.6, JUnit 5.14.5 and 6.1.3 for the test suite,
+  maven-publish plugin 0.37.0 (Central Portal only); the GitHub Actions of the workflows on their current majors.
 
 ### Fixed
 
@@ -57,7 +63,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `publishToMavenLocal` failed on Gradle 9 because the java plugin and the maven-publish plugin each built a
   javadoc jar into the same file; only the maven-publish plugin's jars remain.
 
-- The javadoc task no longer needs network access: the Java 17 API package index is checked in and linked
+- The javadoc task no longer needs network access: the Java API package index is checked in and linked
   offline, so the build works behind a corporate firewall.
 
 - `FrozenClock` left a stale "frozen class" behind when a `static` nested test class ran before its enclosing

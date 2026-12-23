@@ -50,8 +50,8 @@ testImplementation("org.openbrod.stuntmock:stunt:0.1.0")        // Gradle
 </dependency>
 ```
 
-Requires Java 11 or newer and JUnit 5 or 6 (the JUnit Jupiter API); every build is tested on Java 11, 17, 21 and
-25. Add `-XX:+EnableDynamicAgentLoading` to the test JVM on JDK 21+ to silence the dynamic-agent warning
+Requires Java 11 or newer and JUnit 5 or 6 (the JUnit Jupiter API); every build is tested on Java 11, 17, 21, 25
+and 27. Add `-XX:+EnableDynamicAgentLoading` to the test JVM on JDK 21+ to silence the dynamic-agent warning
 (Gradle: `tasks.test { jvmArgs("-XX:+EnableDynamicAgentLoading") }`); Stunt attaches its agent itself, the same
 way Mockito does.
 

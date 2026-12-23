@@ -565,7 +565,8 @@ Stunt runs on Java 11 and newer, with JUnit 5 or JUnit 6. The Gradle build compi
 (`--release 11`), pulls ByteBuddy, Objenesis and JUnit from Maven Central and sets
 `-XX:+EnableDynamicAgentLoading` for the test JVM. The suite runs on the JDK named with `-PtestJdk` (default
 21), on JUnit 5 below Java 17 and on JUnit 6 from there on; CI runs it on Java 11, 17, 21 and 25, on Linux and
-Windows:
+Windows, on Java 21 with JUnit 5, and on the newest JDK (27 at the moment) as an early look that does not fail
+the build:
 
 ```
 ./gradlew test -PtestJdk=11                     # any installed JDK from 11 on

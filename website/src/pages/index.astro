@@ -98,7 +98,7 @@ const GH = 'https://github.com/borisbrodski/stuntmock';
         </div>
         <div class="hero-facts">
           <div><b>4</b><span>verbs, one model</span></div>
-          <div><b>300+</b><span>JUnit tests</span></div>
+          <div><b>370+</b><span>tests on Java 11–27</span></div>
           <div><b>0</b><span>changes to production code</span></div>
         </div>
       </div>
@@ -265,13 +265,36 @@ const GH = 'https://github.com/borisbrodski/stuntmock';
 
   <hr class="sep" />
 
+  <!-- ============================================== COMPATIBILITY -->
+  <section class="section" id="compatibility">
+    <div class="container">
+      <div class="kicker">Compatibility</div>
+      <h2>Tested where you run it</h2>
+      <p class="lead">Every build runs the whole suite on each of these, on Linux and on Windows. A legacy
+        code base rarely gets to choose its JDK, its JUnit or the age of its jars.</p>
+      <div class="grid3">
+        <div class="card"><h3><span class="ico">☕</span>Java 11 to 27</h3>
+          <p>The baseline is Java 11. CI runs Java 11, 17, 21 and 25, and the newest release as an early
+          look at what is coming.</p></div>
+        <div class="card"><h3><span class="ico">🧪</span>JUnit 5 and JUnit 6</h3>
+          <p>Stunt is an extension for the JUnit Jupiter API and is tested with both lines: JUnit 5 on
+          Java 11 and 21, JUnit 6 on Java 17 and newer.</p></div>
+        <div class="card"><h3><span class="ico">📦</span>Old jars, new syntax</h3>
+          <p>Classes compiled for any Java version since 1.2 can be declared, and so can records, enums
+          and the implementations of sealed interfaces.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep" />
+
   <!-- ============================================== HOW IT WORKS -->
   <section class="section" id="how">
     <div class="container">
       <div class="kicker">How it works</div>
       <h2>Advice inlined into the method body</h2>
       <div class="how-grid">
-        <div class="how-step"><b>1 · Retransform</b><span>A self-attached ByteBuddy agent retransforms each declared class and inlines an advice at the top of every method body.</span></div>
+        <div class="how-step"><b>1 · Retransform</b><span>A self-attached ByteBuddy agent retransforms each declared class and inlines an advice at the top of every method body. Classes you did not declare are never touched.</span></div>
         <div class="how-step"><b>2 · Nothing added</b><span>No fields or methods are added: loaded classes and existing objects keep working, and line numbers survive for the debugger.</span></div>
         <div class="how-step"><b>3 · JDK classes too</b><span>A tiny dispatcher injected into the bootstrap class loader makes the same mechanism work for <code>java.*</code> types.</span></div>
         <div class="how-step"><b>4 · Capture, don't run</b><span>A <code>when</code>/<code>verify</code> closure's lambda bytecode is inspected, then run in capture mode: the call is recorded, never executed.</span></div>

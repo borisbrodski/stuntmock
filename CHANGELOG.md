@@ -17,6 +17,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   than its class (parallel methods) is failed with the reason instead of running without the class's
   declarations.
 - `./gradlew test jacocoTestReport -Pcoverage` writes a coverage report.
+- Website: a "Compatibility" section; its npm dependencies are updated (Astro 7.5) and free of known
+  vulnerabilities.
 
 ### Changed
 

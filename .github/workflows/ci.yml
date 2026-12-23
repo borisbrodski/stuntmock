@@ -50,7 +50,7 @@ jobs:
         run: ./gradlew build -PtestJdk=${{ matrix.java }} ${{ matrix.junit != 'default' && format('-PtestJunit={0}', matrix.junit) || '' }} -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.java }}_X64,JAVA_HOME_21_X64 --no-daemon
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: test-report-${{ matrix.os }}-jdk${{ matrix.java }}${{ matrix.junit != 'default' && format('-junit{0}', matrix.junit) || '' }}
           path: build/reports/tests/test

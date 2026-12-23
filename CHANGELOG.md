@@ -23,7 +23,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Group and packages are `org.openbrod.stuntmock` (artifact `org.openbrod.stuntmock:stunt`), for the project home
   [stuntmock.openbrod.org](https://stuntmock.openbrod.org).
 
-- Build: Gradle 9.8.0, ByteBuddy 1.18.17, Objenesis 3.6, JUnit 5.14.5 and 6.1.3 for the test suite,
+- Build: Gradle 9.9.4, ByteBuddy 1.18.17, Objenesis 3.6, JUnit 5.14.5 and 6.1.3 for the test suite,
   maven-publish plugin 0.37.0 (Central Portal only); the GitHub Actions of the workflows on their current majors.
 
 ### Fixed
